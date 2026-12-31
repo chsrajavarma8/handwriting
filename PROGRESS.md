@@ -75,6 +75,24 @@ Work log for turning the backend into a finished local Windows app.
   copies at once** (separate ports, both healthy, Host check live), **Ctrl+Break**: exit code 0, "has stopped"
   printed, temp folders empty, ports closed. Plus idle exit.
 
+## Stage 5: Frontend (`frontend/`): done
+
+- Vite 8, React 19, TypeScript 7. `{{FRONTEND_FRAMEWORK}}` was not filled in, so I chose React. Inter is bundled
+  through `@fontsource-variable/inter`, so nothing loads from the internet.
+- **1. Handwriting:** create, rename (inline; Enter saves, Escape cancels) and delete (`<dialog>` confirmation, focus
+  on Cancel) styles. Drag-and-drop or file-picker sheet upload with a preview, progress and a summary report. Folder
+  scan with progress and cancel. "Show detected boxes" displays `sheet.debug_image`. A coverage grid (2+ / 1 /
+  missing, per character, with screen-reader labels such as "capital A: 3 samples"). A sample gallery with remove.
+  Labelling for shapes that did not match the order.
+- **2. Write & export:** style picker, text area plus "Open .txt file", and missing characters listed before
+  rendering (via `/api/missing`). Preset picker and settings validated by the server, with messages beside each
+  field. Page preview with Previous/Next. "Make PDF" shows progress and Cancel, then a download link.
+- Every screen has loading, empty and error (with retry) states. Every control is a native button, input, select or
+  dialog, so all of it works by keyboard. The layout is tested at 1024 px with no horizontal scroll (stage 6
+  end-to-end test).
+- Checks: `npm run build` (tsc + vite) succeeds. `npm test`: 17 component tests pass. I completed the main flow in a
+  real browser (Chrome, through Playwright; see stage 6) and checked screenshots of both screens.
+
 ## Differences from the brief
 
 - Memory: only one decoded page is ever held, but ReportLab keeps every page's compressed JPEG until `save()` and

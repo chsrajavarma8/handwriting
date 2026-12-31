@@ -57,6 +57,31 @@ test("create a style, upload a sheet, preview a page and export a PDF", async ({
   expect(bytes.length).toBeGreaterThan(50_000);
 });
 
+test("learn letters from a written page and its transcript", async ({ page }) => {
+  const work = path.join(here, "..", "test-results", "e2e-work");
+  await page.goto("/");
+  await page.getByLabel("New style name").fill("Learned hand");
+  await page.getByLabel("New style name").press("Enter");
+  await expect(page.getByRole("heading", { name: "Learned hand" })).toBeVisible();
+
+  await page.getByLabel("Page picture or PDF").setInputFiles(path.join(work, "notes-page.png"));
+  await page.getByLabel("What the page says").fill(readFileSync(path.join(work, "notes-page.txt"), "utf8"));
+  await page.getByRole("button", { name: "Learn from this page" }).click();
+  await expect(page.getByText(/^Learned \d+ character samples from 1 page\(s\)\.$/)).toBeVisible({ timeout: 60_000 });
+
+  // The alignment picture loads, and the page is listed as a source.
+  await page.getByText("Show what was found").click();
+  const pic = page.getByAltText(/with a box around each character found/);
+  await expect.poll(() => pic.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(100);
+  await expect(page.locator(".sources")).toContainText("notes-page.png");
+  await expect(page.getByLabel("o: missing", { exact: true })).toHaveCount(0);
+
+  // Remove what was learned again.
+  await page.getByRole("button", { name: /Remove everything learned from pages/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByRole("button", { name: /Remove everything learned from pages/ })).toHaveCount(0);
+});
+
 test("works at 1024 px wide without horizontal scrolling", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto("/");

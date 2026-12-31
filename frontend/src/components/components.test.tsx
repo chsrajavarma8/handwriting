@@ -308,3 +308,60 @@ describe("quit", () => {
     expect(calls.some((c) => c.path === "/api/quit")).toBe(true);
   });
 });
+
+describe("learn from written pages", () => {
+  it("sends a page with its transcript, shows the report, and can remove what was learned", async () => {
+    const done = {
+      id: "l1", kind: "learn", state: "done", progress: { done: 2, total: 2, message: "Saving" }, error: null, download: null,
+      result: {
+        style_id: 1, candidates: 30, kept: 24, dropped: 6, skipped: [], cancelled: false, per_char: { a: 3 },
+        summary: "Learned 24 character samples from 1 page(s).",
+        coverage: { characters: 5, samples: 30, missing: [], unlabeled: 0 },
+        pages: [{ key: "k", name: "notes.jpg", lines_found: 3, lines_matched: 3, words_total: 9, words_accepted: 7,
+          kept: 24, message: "Matched 3 of 3 lines.", per_char: { a: 3 }, picture: "/api/jobs/l1/pictures/notes.jpg.jpg" }],
+      },
+    };
+    let sent: FormData | null = null;
+    let forgot = false;
+    fakeApi(
+      styleRoutes({
+        "GET /api/styles/1/sources": [{ id: 9, name: "notes.jpg", path: "x", kind: "page", status: "ok", message: "" }],
+        "GET /api/styles/1/samples": [{ id: 3, char: "a", suggestion: null, state: "ok", width: 9, height: 9, source_id: 9 }],
+        "POST /api/styles/1/learn": ({ body }: any) => {
+          sent = body;
+          return { status: 202, body: done };
+        },
+        "DELETE /api/styles/1/learned": () => {
+          forgot = true;
+          return { body: { removed: 1 } };
+        },
+      }),
+    );
+    render(<App />);
+    const learn = await screen.findByRole("button", { name: "Learn from this page" });
+    expect(learn).toBeDisabled();
+    const file = new File([new Uint8Array([137, 80, 78, 71])], "notes.jpg", { type: "image/jpeg" });
+    await userEvent.upload(screen.getByLabelText("Page picture or PDF"), file);
+    await userEvent.type(screen.getByLabelText("What the page says"), "hello world");
+    await userEvent.click(learn);
+    expect(await screen.findByText("Learned 24 character samples from 1 page(s).")).toBeInTheDocument();
+    expect(sent!.get("transcript")).toBe("hello world");
+    await userEvent.click(screen.getByText("Show what was found"));
+    expect(screen.getByAltText(/notes.jpg with a box around each character/)).toHaveAttribute(
+      "src",
+      "/api/jobs/l1/pictures/notes.jpg.jpg",
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Remove everything learned from pages \(1 samples\)/ }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(forgot).toBe(true));
+  });
+
+  it("explains how to split a PDF transcript into pages", async () => {
+    fakeApi(styleRoutes());
+    render(<App />);
+    const input = await screen.findByLabelText("Page picture or PDF");
+    await userEvent.upload(input, new File([new Uint8Array([37, 80, 68, 70])], "scan.pdf", { type: "application/pdf" }));
+    expect(screen.getByText(/=== page ===/, { selector: "#learn-text-hint" })).toBeInTheDocument();
+  });
+});

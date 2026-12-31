@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, followJob, type Job, type Sample, type Source, type StyleDetail } from "../api";
 import { CoverageGrid } from "./CoverageGrid";
 import { ErrorBox, Loading, ProgressBar, charLabel, errorText } from "./common";
+import { LearnPages } from "./LearnPages";
 import { SheetUpload } from "./SheetUpload";
 
 /** One style: coverage, sheets (with detected boxes), samples and labelling. */
@@ -46,6 +47,7 @@ export function StyleDetailView({ styleId, onChanged }: { styleId: number; onCha
     onChanged();
   };
   const latest = sources.length ? sources[sources.length - 1].id : null;
+  const pageSources = new Set(sources.filter((s) => s.kind === "page").map((s) => s.id));
   const shown = showAll ? samples : samples.slice(0, 120);
 
   return (
@@ -64,6 +66,12 @@ export function StyleDetailView({ styleId, onChanged }: { styleId: number; onCha
         <FolderScan styleId={styleId} onDone={refresh} />
       </section>
 
+      <LearnPages
+        styleId={styleId}
+        learned={samples.filter((g) => g.source_id !== null && pageSources.has(g.source_id)).length}
+        onDone={refresh}
+      />
+
       <section className="panel" aria-labelledby="cov-h">
         <h3 id="cov-h">Character coverage</h3>
         <CoverageGrid coverage={detail.coverage} />
@@ -80,14 +88,15 @@ export function StyleDetailView({ styleId, onChanged }: { styleId: number; onCha
       )}
 
       <section className="panel" aria-labelledby="src-h">
-        <h3 id="src-h">Sheets</h3>
+        <h3 id="src-h">Sheets and pages</h3>
         {sources.length === 0 ? (
           <p className="hint">No sheets yet. Add a picture above.</p>
         ) : (
           <ul className="sources">
             {sources.map((s) => (
               <li key={s.id}>
-                <span className={`badge ${s.status}`}>{s.status.replace("_", " ")}</span> {s.name}
+                <span className={`badge ${s.status}`}>{s.status.replace("_", " ")}</span>
+                {s.kind === "page" && <span className="badge page">page</span>} {s.name}
                 {s.message && <span className="hint"> — {s.message}</span>}
                 {s.kind === "sheet" && (
                   <button

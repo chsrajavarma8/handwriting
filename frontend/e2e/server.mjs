@@ -18,6 +18,8 @@ rmSync(work, { recursive: true, force: true });
 mkdirSync(path.join(work, "data"), { recursive: true });
 const sheet = spawnSync(python, ["tests/make_sheet_cli.py", path.join(work, "sheet.png"), "3"], { cwd: backend, stdio: "inherit" });
 if (sheet.status !== 0) process.exit(1);
+const written = spawnSync(python, ["tests/make_page_cli.py", path.join(work, "notes-page.png")], { cwd: backend, stdio: "inherit" });
+if (written.status !== 0) process.exit(1);
 const args = ["--no-browser", "--port", port, "--data-dir", path.join(work, "data"), "--idle-exit", "0"];
 // HWN_APP_EXE: test the packaged app (it serves its own bundled frontend).
 const exe = process.env.HWN_APP_EXE;

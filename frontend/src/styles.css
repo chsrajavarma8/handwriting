@@ -561,3 +561,40 @@ kbd {
   width: 18px;
   height: 18px;
 }
+
+/* Learning from written pages */
+.learn-form {
+  display: grid;
+  gap: 0.35rem;
+  max-width: 760px;
+}
+.learn-form textarea {
+  width: 100%;
+  font-family: inherit;
+  line-height: 1.45;
+}
+.learn-form .row {
+  margin-top: 0.25rem;
+}
+.learn-pages {
+  margin: 0.5rem 0 0;
+  padding-left: 1.1rem;
+}
+.learn-pages li {
+  margin: 0.25rem 0;
+}
+.learn-pages img {
+  display: block;
+  max-width: 100%;
+  margin: 0.4rem 0;
+  border: 1px solid var(--line);
+}
+.learn-pages summary {
+  cursor: pointer;
+  color: var(--ink);
+}
+.badge.page {
+  background: #eef1ff;
+  color: var(--ink);
+  margin-left: 0.25rem;
+}

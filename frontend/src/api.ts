@@ -43,6 +43,32 @@ export interface Source {
   message: string;
 }
 
+export interface LearnPageReport {
+  key: string;
+  name: string;
+  lines_found: number;
+  lines_matched: number;
+  words_total: number;
+  words_accepted: number;
+  kept: number;
+  message: string;
+  per_char: Record<string, number>;
+  picture: string | null;
+}
+
+export interface LearnResult {
+  style_id: number;
+  pages: LearnPageReport[];
+  candidates: number;
+  kept: number;
+  dropped: number;
+  skipped: { file: string; reason: string }[];
+  cancelled: boolean;
+  per_char: Record<string, number>;
+  summary: string;
+  coverage: { characters: number; samples: number; missing: string[]; unlabeled: number };
+}
+
 export type JobState = "queued" | "running" | "done" | "failed" | "cancelled";
 
 export interface Job {
@@ -159,6 +185,14 @@ export const api = {
     return json<Job>(`/api/styles/${id}/sheets`, { method: "POST", body: form });
   },
   scanFolder: (id: number, folder: string) => json<Job>(`/api/styles/${id}/scan`, send("POST", { folder })),
+  learnPage: (id: number, file: File, transcript: string) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("transcript", transcript);
+    return json<Job>(`/api/styles/${id}/learn`, { method: "POST", body: form });
+  },
+  learnFolder: (id: number, folder: string) => json<Job>(`/api/styles/${id}/learn-folder`, send("POST", { folder })),
+  forgetLearned: (id: number) => json<{ removed: number }>(`/api/styles/${id}/learned`, send("DELETE")),
   job: (id: string) => json<Job>(`/api/jobs/${id}`),
   cancelJob: (id: string) => json<Job>(`/api/jobs/${id}/cancel`, send("POST")),
   missing: (doc: Omit<DocumentRequest, "settings">) => json<MissingReport>("/api/missing", send("POST", doc)),

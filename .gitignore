@@ -1,0 +1,46 @@
+# --- Personal handwriting: never commit (anyone could imitate your writing) ---
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.bmp
+*.tif
+*.tiff
+/handwriting/
+/samples/
+# Images that are safe to publish (generated from code, no real handwriting)
+!docs/images/*.png
+!frontend/public/*.png
+!installer/*.png
+
+# --- Claude Code local settings ---
+.claude/settings.local.json
+
+# --- Python ---
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+/backend/build/
+/backend/dist/
+
+# --- Node ---
+node_modules/
+/frontend/dist/
+/frontend/test-results/
+/frontend/playwright-report/
+
+# --- Build output ---
+/build/
+/dist/
+/installer/Output/
+*.spec.bak
+
+# --- Local output ---
+/out/
+*.log
+.DS_Store
+Thumbs.db
+/handwriting_pages/

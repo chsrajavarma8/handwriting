@@ -41,6 +41,7 @@ from .jobs import JobCancelled, JobFailed, JobManager
 from .library.clean import ImageLoadError, load_rgba
 from .library.sheet import debug_image, split_sheet
 from .library.store import Library, LibraryError
+from .library.training import inputs_from_file, inputs_from_folder, train
 
 log = logging.getLogger(__name__)
 
@@ -255,6 +256,10 @@ class ScanIn(BaseModel):
     folder: str = Field(..., description="Absolute path of a folder holding handwriting images")
 
 
+class LearnFolderIn(BaseModel):
+    folder: str = Field(..., description="Absolute path of a folder of page pictures or PDFs with .txt transcripts")
+
+
 class Progress(BaseModel):
     done: int
     total: int | None
@@ -332,17 +337,21 @@ class State:
         self.tmp = Path(tempfile.mkdtemp(prefix="hwn-"))
         self.jobs = JobManager(self.tmp / "jobs")
         self.upload_limit = upload_limit
-        self._gs: dict[int, GlyphSet] = {}
+        self._gs: dict[int, tuple[str, GlyphSet]] = {}
         self._plans: OrderedDict[str, Plan] = OrderedDict()
         self._lock = threading.Lock()
 
     def glyphset(self, style_id: int) -> GlyphSet:
+        # The signature catches changes made outside this app (another copy, the
+        # training command), so the cached samples are never stale.
+        sig = self.lib.signature(style_id)
         with self._lock:
-            gs = self._gs.get(style_id)
-        if gs is None:
-            gs = GlyphSet.from_library(self.lib, style_id)
-            with self._lock:
-                self._gs[style_id] = gs
+            hit = self._gs.get(style_id)
+        if hit is not None and hit[0] == sig:
+            return hit[1]
+        gs = GlyphSet.from_library(self.lib, style_id)
+        with self._lock:
+            self._gs[style_id] = (sig, gs)
         return gs
 
     def invalidate(self, style_id: int) -> None:
@@ -708,6 +717,125 @@ def create_app(
             return _report(state, style_id, rep.as_dict())
 
         return state.jobs.submit("scan", work, _after_job(state, style_id)).as_dict()
+
+    # ---- learning from written pages
+    def _learn_job(state: State, style_id: int, get_pages):
+        def work(ctx):
+            try:
+                pages, skipped = get_pages()
+            except (LibraryError, ImageLoadError) as exc:
+                raise JobFailed("library_error", str(exc)) from None
+            if not pages:
+                reasons = "; ".join(f"{s['file']}: {s['reason']}" for s in skipped) or "no pages were given"
+                raise JobFailed("nothing_to_learn", f"Nothing to learn from ({reasons}).", {"skipped": skipped})
+            pics = ctx.workdir / "alignment"
+            try:
+                rep = train(
+                    state.lib,
+                    style_id,
+                    pages,
+                    progress=lambda i, n, msg: ctx.progress(i, n, msg),
+                    cancelled=ctx.cancelled,
+                    debug_dir=pics,
+                )
+            except LibraryError as exc:
+                raise JobFailed("library_error", str(exc)) from None
+            if rep.cancelled:
+                raise JobCancelled()
+            rep.skipped.extend(skipped)
+            out = rep.as_dict()
+            names = sorted(p.name for p in pics.glob("*.jpg")) if pics.exists() else []
+            for page in out["pages"]:
+                safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in page["name"]) + ".jpg"
+                page["picture"] = f"/api/jobs/{ctx.job.id}/pictures/{safe}" if safe in names else None
+            out["summary"] = (
+                f"Learned {rep.kept} character samples from {len(rep.pages)} page(s)"
+                + (f"; {len(out['skipped'])} skipped" if out["skipped"] else "")
+                + "."
+            )
+            cov = state.lib.stats(style_id)
+            out["coverage"] = {k: cov[k] for k in ("characters", "samples", "missing", "unlabeled")}
+            return out
+
+        return state.jobs.submit("learn", work, _after_job(state, style_id)).as_dict()
+
+    @app.post(
+        "/api/styles/{style_id}/learn",
+        response_model=JobOut,
+        status_code=202,
+        tags=["learning"],
+        summary="Learn characters from a written page (picture or PDF) and its transcript",
+    )
+    async def learn_page_route(
+        style_id: int,
+        request: Request,
+        file: UploadFile = File(...),
+        transcript: str = Form(
+            ...,
+            description="The text the page says, line by line. Put ~~ for a word you cannot read. "
+            "For a PDF, separate pages with a line '=== page ==='.",
+        ),
+    ):
+        state = st(request)
+        _style(state, style_id)
+        data = await file.read(state.upload_limit + 1)
+        if len(data) > state.upload_limit:
+            raise ApiError(
+                413, "too_large", f"Files can be up to {state.upload_limit // 2**20} MB. Use a smaller photo or scan."
+            )
+        name = Path(file.filename or "page.png").name
+        if not name.lower().endswith(".pdf"):
+            _check_image(data)
+        elif not data.startswith(b"%PDF"):
+            raise ApiError(422, "not_a_pdf", "That file is not a PDF.")
+        if not transcript.strip():
+            raise ApiError(422, "empty_transcript", "Type the text of the page.", {"field": "transcript"})
+        kept = state.lib.keep_page_file(style_id, name, data)
+        return _learn_job(state, style_id, lambda: inputs_from_file(name, data, transcript, key=str(kept)))
+
+    @app.post(
+        "/api/styles/{style_id}/learn-folder",
+        response_model=JobOut,
+        status_code=202,
+        tags=["learning"],
+        summary="Learn from every page in a folder that has a .txt transcript next to it",
+    )
+    def learn_folder_route(style_id: int, body: LearnFolderIn, request: Request):
+        state = st(request)
+        _style(state, style_id)
+        folder = Path(body.folder.strip().strip('"'))
+        if not folder.is_absolute() or not folder.is_dir():
+            raise ApiError(422, "folder_not_found", f"The folder {body.folder} does not exist.", {"field": "folder"})
+        return _learn_job(state, style_id, lambda: inputs_from_folder(folder))
+
+    @app.delete(
+        "/api/styles/{style_id}/learned",
+        tags=["learning"],
+        summary="Remove every sample learned from written pages",
+    )
+    def forget_learned(style_id: int, request: Request):
+        state = st(request)
+        _style(state, style_id)
+        n = state.lib.forget_pages(style_id)
+        state.invalidate(style_id)
+        return {"removed": n}
+
+    @app.get(
+        "/api/jobs/{job_id}/pictures/{name}",
+        tags=["learning"],
+        summary="A page with the characters found on it boxed (green kept, red skipped)",
+        response_class=FileResponse,
+        responses={200: {"content": {"image/jpeg": {}}}},
+    )
+    def job_picture(job_id: str, name: str, request: Request):
+        state = st(request)
+        _job(state, job_id)
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+\.jpg", name):
+            raise not_found("Picture")
+        path = state.jobs.workdir / job_id / "alignment" / name
+        if not path.is_file():
+            raise not_found("Picture")
+        return FileResponse(path, media_type="image/jpeg")
 
     def _report(state: State, style_id: int, rep: dict) -> dict:
         cov = state.lib.stats(style_id)

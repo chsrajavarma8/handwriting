@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS sources (
     path TEXT NOT NULL,
     sha256 TEXT NOT NULL,
     version TEXT NOT NULL,
-    kind TEXT NOT NULL,            -- 'char' | 'sheet' | 'error'
+    kind TEXT NOT NULL,            -- 'char' | 'sheet' | 'page' | 'error'
     status TEXT NOT NULL,          -- 'ok' | 'needs_labels' | 'error' | 'missing'
     message TEXT NOT NULL DEFAULT '',
     scale REAL,
@@ -118,6 +118,7 @@ class Library:
         self._lock = threading.RLock()
         self._db = sqlite3.connect(self.root / "library.db", check_same_thread=False, isolation_level=None)
         self._db.row_factory = sqlite3.Row
+        self._db.execute("PRAGMA busy_timeout=10000")
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA foreign_keys=ON")
         self._db.executescript(SCHEMA)
@@ -224,7 +225,7 @@ class Library:
             self._import_chars(style, group, folder, rep)
         # Files that disappeared keep their glyphs, but are marked.
         present = {str(f) for f in files}
-        for r in self._q("SELECT id, path FROM sources WHERE style_id=?", (style_id,)):
+        for r in self._q("SELECT id, path FROM sources WHERE style_id=? AND kind != 'page'", (style_id,)):
             if r["path"].startswith(str(folder)) and r["path"] not in present:
                 self._x(
                     "UPDATE sources SET status='missing', message='File no longer in the folder' WHERE id=?", (r["id"],)
@@ -546,6 +547,77 @@ class Library:
         self.add_file(g["style_id"], filename, data, as_char=g["char"])
         self.delete_glyph(glyph_id)
         return self._q("SELECT MAX(id) n FROM glyphs WHERE style_id=?", (g["style_id"],))[0]["n"]
+
+    def signature(self, style_id: int) -> str:
+        """A cheap fingerprint of a style's usable samples; changes whenever they change."""
+        r = self._q(
+            "SELECT COUNT(*) n, COALESCE(MAX(id), 0) mx, COALESCE(SUM(id * 7 + baseline), 0) sm,"
+            " COALESCE(SUM(unicode(char) * (id % 97 + 1)), 0) ch FROM glyphs WHERE style_id=? AND state='ok'",
+            (style_id,),
+        )[0]
+        m = self._q("SELECT metrics FROM styles WHERE id=?", (style_id,))
+        return f"{r['n']}:{r['mx']}:{r['sm']:.3f}:{r['ch']}:{hash(m[0]['metrics'] if m else None)}"
+
+    # ------------------------------------------------------------------ learning from written pages
+    def reference_samples(self, style_id: int, kinds: tuple[str, ...] = ("sheet", "char")) -> dict[str, list]:
+        """Samples from sources of the given kinds: char -> [(alpha, baseline), ...]."""
+        marks = ",".join("?" * len(kinds))
+        rows = self._q(
+            f"SELECT g.char, g.file, g.baseline FROM glyphs g LEFT JOIN sources s ON s.id = g.source_id"
+            f" WHERE g.style_id=? AND g.state='ok' AND (s.kind IN ({marks}) OR s.id IS NULL)",
+            (style_id, *kinds),
+        )
+        out: dict[str, list] = {}
+        for r in rows:
+            try:
+                out.setdefault(r["char"], []).append((self._read_alpha(style_id, r["file"]), r["baseline"]))
+            except LibraryError:
+                continue
+        return out
+
+    def keep_page_file(self, style_id: int, filename: str, data: bytes) -> Path:
+        """Keep an uploaded written page with the style, so its key names a real file."""
+        d = self._style_dir(style_id) / "pages"
+        d.mkdir(parents=True, exist_ok=True)
+        safe = "".join(c for c in Path(filename).name if c not in '<>:"/\\|?*') or "page.png"
+        dest = d / safe
+        n = 1
+        while dest.exists() and dest.read_bytes() != data:
+            dest = d / f"{Path(safe).stem}_{n}{Path(safe).suffix}"
+            n += 1
+        dest.write_bytes(data)
+        return dest
+
+    def save_learned(self, style_id: int, key: str, sha: str, glyphs: list[RawGlyph], message: str) -> int:
+        """Store characters learned from one written page, replacing earlier learning from it.
+
+        ``key`` names the page (file path, plus '#page N' inside a PDF). Returns the source id.
+        """
+        self.get_style(style_id)
+        status = "ok" if glyphs else "error"
+        src = self._reset_source(style_id, Path(key), sha, "page", status, message, None)
+        with self._lock:
+            self._db.execute("BEGIN")
+            try:
+                for i, g in enumerate(glyphs):
+                    self._save_glyph(style_id, src, sha, g, i)
+                self._db.execute("COMMIT")
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
+        return src
+
+    def forget_pages(self, style_id: int) -> int:
+        """Remove everything learned from written pages. Returns the number of samples removed."""
+        n = 0
+        for r in self._q("SELECT id FROM sources WHERE style_id=? AND kind='page'", (style_id,)):
+            for g in self._q("SELECT file FROM glyphs WHERE source_id=?", (r["id"],)):
+                (self._style_dir(style_id) / "glyphs" / g["file"]).unlink(missing_ok=True)
+                n += 1
+            self._x("DELETE FROM glyphs WHERE source_id=?", (r["id"],))
+            self._x("DELETE FROM sources WHERE id=?", (r["id"],))
+        self.refresh_metrics(style_id)
+        return n
 
     def sources(self, style_id: int) -> list[dict]:
         return [dict(r) for r in self._q("SELECT * FROM sources WHERE style_id=? ORDER BY path", (style_id,))]

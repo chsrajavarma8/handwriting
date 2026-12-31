@@ -33,6 +33,33 @@ Everything runs on your computer. Nothing is uploaded anywhere.
 - For punctuation (`. , ! ? - :` …), add single-character pictures named `comma.png`, `question_mark.png`,
   `period.png` and so on with **Scan a folder**, or label them after uploading a page.
 
+### Learn from your written pages
+
+A sample sheet gives each letter in isolation. Your ordinary notes show how you really write, in joined-up words.
+The app can learn from them too:
+
+1. Under **Learn from your written pages**, choose a photo or scan of a page you wrote (PNG, JPG or a scanned PDF).
+2. Type exactly what the page says, **one line of text for each written line**, keeping your own spelling. Type
+   `~~` in place of a word you cannot read, a crossed-out word or a doodle. For a PDF, put a line `=== page ===`
+   between the text of each page.
+3. Click **Learn from this page**. The app levels the page, ignores faint marks showing through from the back,
+   lines up your text with the writing and cuts each word into its letters. Only words where every letter fits
+   are kept, and samples that don't look like the rest of their letter are dropped.
+4. **Show what was found** draws a box around each letter: green was kept, red was skipped.
+
+Add a sample sheet first if you can: the learner compares the letters it cuts with your sheet's letters, and
+resizes them and matches the pen thickness to the sheet so mixed samples look even. To learn from many pages,
+put each page's text next to it as a `.txt` file with the same name (`notes.jpg` and `notes.txt`) and use
+**Or learn from a folder of pages**, or from a command prompt:
+
+```powershell
+cd backend
+.\.venv\Scripts\python -m handwriting_notes.train "My handwriting" C:\path\to\pages --debug C:\path\to\check
+```
+
+Learning again from the same page replaces what it learned before. **Remove everything learned from pages**
+takes it all out again; your sheets stay.
+
 ### Write and export
 
 1. Open **2. Write & export**, choose your style, then type, paste or **Open .txt file**.
@@ -98,7 +125,8 @@ npm run build
 npx playwright test     # end-to-end in your installed Chrome: create style, upload, preview, PDF
 ```
 
-Tests never use real handwriting. Sheets are drawn in code (`backend/tests/synth.py`). The end-to-end test starts
+Tests never use real handwriting. Sheets and written pages are drawn in code (`backend/tests/synth.py`,
+`backend/tests/synth_pages.py`). The end-to-end test starts
 the real app with a new, empty data folder under `frontend/test-results/`. To run it in Edge instead of Chrome,
 set `E2E_CHANNEL=msedge`.
 

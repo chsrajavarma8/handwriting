@@ -47,7 +47,7 @@ Work log for turning the backend into a finished local Windows app.
 - One error format, `{"error": {"code", "message", "details"}}`: 404 unknown, 409 name conflict / not ready,
   413 too large, 422 invalid, 403 wrong Host/Origin, 500 without a trace.
 - Style names: empty, more than 60 characters, `<>:"/\|?*`, control characters, a trailing dot, and Windows
-  reserved names (CON, NUL, COM1–9, LPT1–9, also with an extension) are rejected. Duplicates are compared without
+  reserved names (CON, NUL, COM1-9, LPT1-9, also with an extension) are rejected. Duplicates are compared without
   regard to letter case.
 - Uploads are limited to 25 MB, checked with Pillow `verify()`, limited to PNG/JPEG/WEBP/BMP/TIFF, and refused above
   100 MP. The Host must be 127.0.0.1 or localhost. An Origin header must match the Host exactly. A request with
@@ -138,6 +138,37 @@ From a fresh `git clone` of this repository (at `2ea2989`) on Windows 11 with Py
   Windows (where it ran and passed).
 - `README.md` covers install, launch, writing a good sheet, tests, the Windows build and where data is stored.
 
+## Upgrade: learning from written pages: done
+
+The style can now be trained on ordinary handwritten notes plus their transcript, not only on sample sheets.
+- `library/learn.py` (new): levels the page (best row profile between -8 and 8 degrees), turns sideways photos,
+  drops show-through (ink below 78 % of full strength), follows each sloping line from left to right, matches
+  written lines to transcript lines (dynamic programming over width and word gaps, with a page-wide spacing
+  scale), then cuts each line into its characters in one dynamic programme. Cuts lie in gaps or at thin joining
+  strokes; each piece is scored on size, height above and below the writing line, and shape against the style's
+  samples. `~~` in a transcript skips one written word.
+- Only words where every letter fits are kept; without samples to compare shapes with, size must fit closely.
+  Learned letters are resized line by line to the sheet's letter sizes, thinned to the sheet's pen width, cleaned
+  of neighbours' dots, and compared across all pages (outliers and size misfits dropped, at most 16 new samples
+  per character, spread over the range).
+- Training runs two passes: the second cuts again using the letters learned in the first.
+- `library/training.py` (new): images, scanned PDFs (largest image of each page, via pypdf, now a runtime
+  dependency) and folders with `.txt` transcripts. `python -m handwriting_notes.train` is the command line.
+- Library: page sources (`kind='page'`), `save_learned`, `forget_pages`, `reference_samples`, `keep_page_file`,
+  `signature`, and a 10 s SQLite busy timeout so the command line and the app can write at the same time.
+- API: `POST /api/styles/{id}/learn` (file + transcript, a job), `POST /api/styles/{id}/learn-folder`,
+  `DELETE /api/styles/{id}/learned`, `GET /api/jobs/{id}/pictures/{name}` (alignment pictures). The sample
+  cache now checks the library's signature, so changes made outside the app show up at once (this fixed a real
+  staleness bug, demonstrated by `test_api_sees_changes_made_outside_the_app`).
+- UI: a **Learn from your written pages** panel with progress, cancel, a per-page report and the alignment
+  pictures, plus folder learning and removal.
+- Tests: `tests/test_learn.py` (19, synthetic pages with known character positions: no wrong label is allowed),
+  2 component tests, 1 end-to-end test. Checks run: `ruff check .` clean; `pytest -m "not slow"`: 152 passed;
+  `vitest`: 19 passed; `playwright`: 4 passed.
+- On the owner's own pages (8 PDF pages and 2 photos, transcribed by hand; stored only in the ignored
+  `training/` folder) the style learned 385 samples on top of its sheet, checked by eye on contact sheets and a
+  rendered page. Two pages give nothing: one is mostly show-through, the other mostly a chart.
+
 ## Unverified / open
 
 - The packaged app was built and tested on this machine only, not on a clean Windows PC without Python or Node.
@@ -145,6 +176,10 @@ From a fresh `git clone` of this repository (at `2ea2989`) on Windows 11 with Py
 - There is no installer (Start menu entry or uninstaller). The app is a folder to copy or zip. The brief only asked
   for PyInstaller.
 - Starlette warns that using `httpx` with its TestClient is deprecated (it suggests `httpx2`). Tests are unaffected.
+- Learning needs a transcript; there is no handwriting recognition. A typo that swaps a letter for one of the same
+  size can slip through a single page; the cross-page comparison catches it when the style has sheet samples.
+- Punctuation is learned only for `. - _` and a few marks; commas, colons and quotes are too easily confused with
+  specks, so they still come from sheets or single-character pictures.
 - The library's own name rules (`a.png` = character "a" waiting for case confirmation) are unchanged. In the UI,
   those samples appear under "Label these characters".
 

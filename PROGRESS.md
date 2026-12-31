@@ -127,6 +127,27 @@ Work log for turning the backend into a finished local Windows app.
   (outside the project folder), so I removed it. And PowerShell 5.1 treated pip's stderr warnings as fatal, so
   `build.ps1` now checks exit codes instead.
 
+## Stage 8: Final verification: done
+
+From a fresh `git clone` of this repository (at `2ea2989`) on Windows 11 with Python 3.12.10 and Node 26:
+- `pip install -e ".[dev]"`, then `ruff check .`: all checks passed.
+- `pytest` (everything, including slow): **134 passed in 1031 s**. The 300-page export took 949.7 s with tracemalloc
+  on; Python peak 761 MB, process peak 848 MB, PDF 253 MB.
+- `npm ci`, then `npm run build`: built. `npx vitest run`: 17 passed. `npx playwright test`: 3 passed.
+- No test was skipped or weakened. The only conditional skip is the read-only-file test, which runs only on
+  Windows (where it ran and passed).
+- `README.md` covers install, launch, writing a good sheet, tests, the Windows build and where data is stored.
+
+## Unverified / open
+
+- The packaged app was built and tested on this machine only, not on a clean Windows PC without Python or Node.
+  It doesn't depend on either, but that's untested.
+- There is no installer (Start menu entry or uninstaller). The app is a folder to copy or zip. The brief only asked
+  for PyInstaller.
+- Starlette warns that using `httpx` with its TestClient is deprecated (it suggests `httpx2`). Tests are unaffected.
+- The library's own name rules (`a.png` = character "a" waiting for case confirmation) are unchanged. In the UI,
+  those samples appear under "Label these characters".
+
 ## Differences from the brief
 
 - Memory: only one decoded page is ever held, but ReportLab keeps every page's compressed JPEG until `save()` and

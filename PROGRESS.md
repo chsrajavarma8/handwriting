@@ -57,6 +57,24 @@ Work log for turning the backend into a finished local Windows app.
 - Tests: `tests/test_api.py`, 45 tests (TestClient), with a success case and failure cases for every endpoint, plus
   a test that the setting ranges shown in the app match what `RenderSettings.validate` clamps to.
 
+## Stage 4: Launcher (`handwriting_notes/__main__.py`): done
+
+- `python -m handwriting_notes` binds a socket on 127.0.0.1, port 0, so the OS chooses the port. On Windows it uses
+  `SO_EXCLUSIVEADDRUSE`. The open socket is passed to Uvicorn (`server.run(sockets=[sock])`), so the port can't be
+  lost between choosing and binding. The browser opens once `/api/health` answers.
+- Start-up failures (data folder unusable, port taken, server failing to start) show a readable message (a Windows
+  message box when there is no console) and exit with code 1.
+- Exit: Ctrl+C, Ctrl+Break, SIGTERM or `POST /api/quit` lead to a clean shutdown. Uvicorn's own handler re-raises
+  the signal after shutting down, which on Windows ended the process with code 3, so a small Server subclass
+  replaces it. Lifespan shutdown cancels jobs, deletes the temp folder and closes the database. The socket is
+  closed in `finally`.
+- `--idle-exit MINUTES` (15 by default in the packaged app) closes the app when no page has called in and no job is
+  running. The page sends a heartbeat every 60 s.
+- Tests (`tests/test_launcher.py`, 8): OS port selection and exclusivity, port released, data folder that is a file,
+  port already in use (exit 1 with message), shutdown cancelling a running render and removing temp files, **two
+  copies at once** (separate ports, both healthy, Host check live), **Ctrl+Break**: exit code 0, "has stopped"
+  printed, temp folders empty, ports closed. Plus idle exit.
+
 ## Differences from the brief
 
 - Memory: only one decoded page is ever held, but ReportLab keeps every page's compressed JPEG until `save()` and

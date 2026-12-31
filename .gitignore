@@ -1,17 +1,27 @@
 # --- Personal handwriting: never commit (anyone could imitate your writing) ---
-*.png
-*.jpg
-*.jpeg
-*.webp
-*.bmp
-*.tif
-*.tiff
+# Bracket patterns match any letter case (.PNG, .Jpg, ...) on every OS.
+*.[pP][nN][gG]
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
+*.[wW][eE][bB][pP]
+*.[bB][mM][pP]
+*.[tT][iI][fF]
+*.[tT][iI][fF][fF]
+*.[hH][eE][iI][cC]
 /handwriting/
 /samples/
-# Images that are safe to publish (generated from code, no real handwriting)
-!docs/images/*.png
-!frontend/public/*.png
-!installer/*.png
+/handwriting_pages/
+# Narrow exceptions: images generated from code, never real handwriting.
+!/docs/images/*.png
+!/frontend/public/*.png
+!/frontend/src/assets/*.png
+!/installer/*.png
+
+# --- Local data and output ---
+/out/
+library.db
+library.db-*
+*.pdf
 
 # --- Claude Code local settings ---
 .claude/settings.local.json
@@ -23,24 +33,19 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
-/backend/build/
-/backend/dist/
 
 # --- Node ---
 node_modules/
-/frontend/dist/
 /frontend/test-results/
 /frontend/playwright-report/
 
-# --- Build output ---
-/build/
-/dist/
+# --- Build output (any level) ---
+build/
+dist/
 /installer/Output/
 *.spec.bak
 
-# --- Local output ---
-/out/
+# --- Misc ---
 *.log
 .DS_Store
 Thumbs.db
-/handwriting_pages/

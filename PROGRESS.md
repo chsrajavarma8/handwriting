@@ -31,6 +31,32 @@ Work log for turning the backend into a finished local Windows app.
   time includes tracemalloc overhead and a PyInstaller build running in parallel. Without tracemalloc, rendering
   takes about 1.5 s per page.
 
+## Stage 3: FastAPI backend (`handwriting_notes/api.py`, `jobs.py`): done
+
+- Endpoints (all under `/api`, all described at `/docs`):
+  - **Styles:** `GET/POST /styles`, `GET/PATCH/DELETE /styles/{id}`, `GET /styles/{id}/coverage`
+  - **Samples:** `GET /styles/{id}/samples`, `GET /samples/{id}/image`, `POST /samples/{id}/label`,
+    `DELETE /samples/{id}`
+  - **Sheets:** `GET /styles/{id}/sources`, `GET /styles/{id}/sources/{sid}/boxes` (`sheet.debug_image` as PNG),
+    `POST /styles/{id}/sheets` (job), `POST /styles/{id}/scan` (job)
+  - **Jobs:** `GET /jobs/{id}`, `POST /jobs/{id}/cancel`, `GET /jobs/{id}/result` (PDF download)
+  - **Documents:** `POST /missing` (`missing_report`), `POST /plan`, `POST /preview` (PNG, `X-Page-Count`),
+    `POST /render` (job)
+  - **Settings:** `GET /settings`, `POST /settings/validate` (`RenderSettings.validate`)
+  - **App:** `GET /health`, `POST /quit`
+- One error format, `{"error": {"code", "message", "details"}}`: 404 unknown, 409 name conflict / not ready,
+  413 too large, 422 invalid, 403 wrong Host/Origin, 500 without a trace.
+- Style names: empty, more than 60 characters, `<>:"/\|?*`, control characters, a trailing dot, and Windows
+  reserved names (CON, NUL, COM1–9, LPT1–9, also with an extension) are rejected. Duplicates are compared without
+  regard to letter case.
+- Uploads are limited to 25 MB, checked with Pillow `verify()`, limited to PNG/JPEG/WEBP/BMP/TIFF, and refused above
+  100 MP. The Host must be 127.0.0.1 or localhost. An Origin header must match the Host exactly. A request with
+  `Sec-Fetch-Site: cross-site` is refused.
+- Sheet processing, folder scans and full renders run as background jobs (thread pool) with progress and cancel.
+  Results are kept for the last 50 jobs.
+- Tests: `tests/test_api.py`, 45 tests (TestClient), with a success case and failure cases for every endpoint, plus
+  a test that the setting ranges shown in the app match what `RenderSettings.validate` clamps to.
+
 ## Differences from the brief
 
 - Memory: only one decoded page is ever held, but ReportLab keeps every page's compressed JPEG until `save()` and
@@ -39,5 +65,12 @@ Work log for turning the backend into a finished local Windows app.
 - Landscape renders get landscape A4 pages instead of being shrunk onto portrait pages. The engine supports
   `orientation="landscape"`, and forcing portrait would make those pages unreadably small.
 
+- `RenderSettings.validate` silently clamps. The API first checks each field against ranges that mirror the clamps
+  (a test keeps them in step), so the UI can show a message beside the field. It then calls `validate()` and
+  reports any adjustments (for example, size reduced to fit the line spacing) as notes.
+- The library decides "sheet" or "single character" from the file name (`a.png` means one sample of "a"). The
+  upload endpoint has a `kind` field: `sheet` (the default, used by the UI) stores the file as
+  `sheet-upload-<name>` so it is always split as a sheet, and `auto` keeps the library's naming rules.
+- Library functions that already existed are called unchanged. The engine code was not modified.
 - `Library.update_style` (rename) does not check for duplicates itself. SQLite's UNIQUE constraint rejects them,
   and the API maps that to 409.

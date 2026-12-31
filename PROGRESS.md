@@ -93,6 +93,22 @@ Work log for turning the backend into a finished local Windows app.
 - Checks: `npm run build` (tsc + vite) succeeds. `npm test`: 17 component tests pass. I completed the main flow in a
   real browser (Chrome, through Playwright; see stage 6) and checked screenshots of both screens.
 
+## Stage 6: Integration: done
+
+- FastAPI serves `frontend/dist` (or the bundled copy in the packaged app), so one process runs everything. Unknown
+  non-API paths return `index.html`, and `/api/...` paths that don't exist return the JSON 404.
+- User data lives in `%LOCALAPPDATA%\HandwritingNotes` (`paths.data_dir`; XDG data folder elsewhere), never in the
+  install folder. `{{APP_NAME}}` was not filled in, so I kept the existing folder name `HandwritingNotes`.
+- The repository's existing library (`out/data`, 1 style, 257 samples, 731 glyph files) was **copied** to
+  `C:\Users\<user>\AppData\Local\HandwritingNotes` with `backend/scripts/migrate_library.py` (SQLite backup API +
+  file copy; it refuses to overwrite). The original is left in place. Note: that library's source paths still point
+  into the repo (`handwriting/...`), so "Show detected boxes" for those sheets works only while those files exist.
+- End-to-end (`frontend/e2e/main-flow.spec.ts`, Playwright in the installed Chrome): `e2e/server.mjs` deletes and
+  recreates the data folder, draws a synthetic sheet in code (`backend/tests/make_sheet_cli.py`) and starts the real
+  app. The test creates a style, uploads the sheet (186 samples, 62 characters), loads the detected-box image,
+  checks missing characters, previews a page (1240 px PNG), and exports and downloads a PDF (it checks `%PDF-`). Two
+  more tests cover the 1024 px layout and Origin rejection. Result: `npx playwright test`: 3 passed.
+
 ## Differences from the brief
 
 - Memory: only one decoded page is ever held, but ReportLab keeps every page's compressed JPEG until `save()` and

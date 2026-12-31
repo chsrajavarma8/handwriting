@@ -109,6 +109,24 @@ Work log for turning the backend into a finished local Windows app.
   checks missing characters, previews a page (1240 px PNG), and exports and downloads a PDF (it checks `%PDF-`). Two
   more tests cover the 1024 px layout and Origin rejection. Result: `npx playwright test`: 3 passed.
 
+## Stage 7: Windows packaging: done (verified on this Windows 11 machine)
+
+- `backend/packaging/HandwritingNotes.spec` is committed: one-folder, `console=False`, the frontend bundled as
+  `frontend/`, the Uvicorn submodules collected, and the icon drawn in code at build time (`build/app.ico`), so there
+  are no image files in the repo. `build.ps1` builds the frontend (`npm ci` + `npm run build`), installs
+  `.[build]`, and runs PyInstaller into `dist\Handwriting Notes\` (203 MB).
+- Bundled files: `frontend_dir()` checks `HWN_STATIC_DIR`, then `sys._MEIPASS/frontend` when frozen, then
+  `frontend/dist` in the repo. No console: when `sys.stdout`/`stderr` are None, logging and stray prints go to
+  `<data>\logs\app.log`, and start-up errors show a message box.
+- Visible ways to quit: the **Quit app** button (with confirmation) calls `/api/quit`. Closing the tab also works,
+  because the packaged app exits after 15 idle minutes.
+- Verified: `.\build.ps1` exited 0. `HWN_APP_EXE=...\Handwriting Notes.exe npx playwright test` passed all 3 tests
+  against the packaged exe. Started without a console (`Start-Process`), the exe answered `/api/health`, served
+  the page, wrote `logs\app.log`, and exited with code 0 after `POST /api/quit`.
+- I fixed two build problems found here. `pyproject.toml`'s `readme = "../README.md"` is rejected by setuptools
+  (outside the project folder), so I removed it. And PowerShell 5.1 treated pip's stderr warnings as fatal, so
+  `build.ps1` now checks exit codes instead.
+
 ## Differences from the brief
 
 - Memory: only one decoded page is ever held, but ReportLab keeps every page's compressed JPEG until `save()` and

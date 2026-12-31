@@ -6,7 +6,6 @@ build-backend = "setuptools.build_meta"
 name = "handwriting-notes"
 version = "0.1.0"
 description = "Turn typed text into A4 notes in your own handwriting. Offline."
-readme = "../README.md"
 license = "MIT"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -17,10 +16,15 @@ dependencies = [
     "fastapi==0.168.4",
     "uvicorn[standard]==0.58.0",
     "httpx==0.29.0",
+    "python-multipart==0.0.37",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest==9.2.0", "ruff==0.17.8"]
+dev = ["pytest==9.2.0", "ruff==0.17.8", "pypdf==7.4.2"]
+build = ["pyinstaller==6.22.3"]
+
+[project.scripts]
+handwriting-notes = "handwriting_notes.__main__:main"
 
 [tool.setuptools.packages.find]
 include = ["handwriting_notes*"]
@@ -32,6 +36,12 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
 ignore = ["E203", "B905"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.File", "fastapi.Form"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

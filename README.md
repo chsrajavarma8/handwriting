@@ -7,7 +7,7 @@ Everything runs on your computer. Nothing is uploaded anywhere.
 
 ### Install and launch
 
-1. Copy the `Handwriting Notes` folder (from `dist\` after a build, or from the zip you were given) anywhere you like,
+1. Copy the `Handwriting Notes` folder (from `dist\` after a build, or from `HandwritingNotes-Windows.zip` on the Releases page) anywhere you like,
    for example `C:\Users\<you>\Apps\Handwriting Notes`.
 2. Double-click **Handwriting Notes.exe**. Your browser opens the app. (Tip: right-click the exe, then
    *Send to → Desktop (create shortcut)*.)
@@ -139,8 +139,14 @@ On Windows, in PowerShell at the repository root:
 ```
 
 This builds the frontend, installs the Python build dependencies, and runs PyInstaller with
-`backend/packaging/HandwritingNotes.spec` (one-folder, no console window). The result is
-`dist\Handwriting Notes\Handwriting Notes.exe`. Zip that folder to share it. To run the end-to-end test against
+`backend/packaging/HandwritingNotes.spec` (no console window). It produces three things in `dist\`:
+
+- `Handwriting Notes\Handwriting Notes.exe`: the one-folder app (fastest start).
+- `HandwritingNotes-Portable.exe`: the same app as one file. Nothing to unzip, but each launch takes a few
+  extra seconds while it unpacks itself to a temp folder.
+- `HandwritingNotes-Windows.zip`: the one-folder app, zipped for sharing.
+
+Ready-made downloads are on the repository's **Releases** page. To run the end-to-end test against
 the packaged app:
 
 ```powershell

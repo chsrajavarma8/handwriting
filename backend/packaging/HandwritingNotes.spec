@@ -44,3 +44,18 @@ exe = EXE(  # noqa: F821
     upx=False,
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="Handwriting Notes", upx=False)  # noqa: F821
+
+# Second target: one portable file that unpacks itself to a temp folder on launch (slower first start,
+# but nothing to install or unzip). Result: dist\HandwritingNotes-Portable.exe
+onefile = EXE(  # noqa: F821
+    pyz,
+    a.scripts,
+    a.binaries,
+    a.datas,
+    [],
+    name="HandwritingNotes-Portable",
+    console=False,
+    icon=str(ICON),
+    upx=False,
+    runtime_tmpdir=None,
+)

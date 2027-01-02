@@ -9,10 +9,10 @@ Everything runs on your computer. Nothing is uploaded anywhere.
 
 1. Copy the `Handwriting Notes` folder (from `dist\` after a build, or from `HandwritingNotes-Windows.zip` on the Releases page) anywhere you like,
    for example `C:\Users\<you>\Apps\Handwriting Notes`.
-2. Double-click **Handwriting Notes.exe**. Your browser opens the app. (Tip: right-click the exe, then
+2. Double-click **Handwriting Notes.exe**. The app opens in its own window. (Tip: right-click the exe, then
    *Send to → Desktop (create shortcut)*.)
-3. To close the app, click **Quit app** at the top right. If you just close the browser tab, the app closes
-   itself after 15 minutes.
+3. To close the app, click **Quit app** at the top right. Closing the window also closes the app.
+   (The window uses WebView2, part of Windows 11. On a PC without it, the app opens in the browser instead.)
 
 ### Make a handwriting style
 
@@ -102,12 +102,13 @@ cd ..\frontend
 npm ci
 npm run build          # type-check, then build into frontend/dist
 
-# Run the app from source (serves frontend/dist, opens the browser)
+# Run the app from source (serves frontend/dist, opens the app window)
 cd ..\backend
 .\.venv\Scripts\python -m handwriting_notes
 ```
 
-Launcher options: `--port N` (default: a free port chosen by the OS), `--no-browser`, `--data-dir PATH`, and
+Launcher options: `--port N` (default: a free port chosen by the OS), `--browser` (use the browser, not a window),
+`--no-browser` (server only), `--data-dir PATH`, and
 `--idle-exit MINUTES`. The server only listens on 127.0.0.1. It rejects requests whose Host or Origin header is not
 the app's own, so other websites open in your browser can't use it.
 
@@ -179,7 +180,8 @@ backend/handwriting_notes/
   library/     sheet splitting, cleaning, glyph extraction, SQLite store
   api.py       FastAPI app (thin endpoints, one error format, host/origin guard)
   jobs.py      background jobs (sheet processing, full renders) with progress and cancel
-  __main__.py  launcher (OS-assigned port, browser, clean shutdown, idle exit)
+  __main__.py  launcher (OS-assigned port, clean shutdown, idle exit)
+  window.py    the app's own window (pywebview, WebView2)
 backend/packaging/   PyInstaller spec and entry point
 frontend/            Vite + React + TypeScript app (bundled fonts, works offline)
 build.ps1            one-step Windows build

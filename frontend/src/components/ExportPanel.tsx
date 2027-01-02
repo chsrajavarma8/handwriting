@@ -157,7 +157,7 @@ export function ExportPanel({
             </a>
             {fetched > 0 && (
               <p className="hint" role="status">
-                Download started. Look in your browser's downloads.
+                Download started.
               </p>
             )}
           </div>

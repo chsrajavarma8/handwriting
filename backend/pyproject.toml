@@ -4,7 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "handwriting-notes"
-version = "0.1.0"
+version = "1.2.0"
+authors = [{ name = "Chekuri Satyanarayana raja Varma" }]
 description = "Turn typed text into A4 notes in your own handwriting. Offline."
 license = "MIT"
 requires-python = ">=3.12,<3.13"
@@ -18,11 +19,15 @@ dependencies = [
     "httpx==0.29.0",
     "python-multipart==0.0.37",
     "pypdf==7.4.2",
+    "pywebview==6.2.1; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest==9.2.0", "ruff==0.17.8"]
 build = ["pyinstaller==6.22.3"]
+
+[project.urls]
+Homepage = "https://www.rajavarma.site"
 
 [project.scripts]
 handwriting-notes = "handwriting_notes.__main__:main"

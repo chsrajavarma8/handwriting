@@ -2,9 +2,10 @@
 
 The server listens on 127.0.0.1 only. The operating system picks a free port
 on a socket we bind ourselves and hand to Uvicorn, so no other program can take
-the port between choosing and binding. The default browser opens once the
-server answers. Ctrl+C (or "Quit" in the app) stops running jobs, removes
-temporary files and releases the port.
+the port between choosing and binding. The app opens in its own window once the
+server answers (or in the default browser with --browser, or without WebView2).
+Ctrl+C (or "Quit" in the app) stops running jobs, removes temporary files and
+releases the port.
 """
 
 from __future__ import annotations
@@ -176,17 +177,53 @@ def make_server(config):
     return AppServer(config)
 
 
+def run_in_window(app, server, sock: socket.socket, url: str) -> bool:
+    """Serve from a thread and show the app's window until it is closed.
+
+    Returns False, with the server not started, when windows cannot be shown.
+    """
+    from . import window
+
+    try:
+        import webview  # noqa: F401 - a broken install shows up here, before the server starts
+    except Exception:  # noqa: BLE001
+        log.exception("The app window is not available; using the browser.")
+        return False
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, name="server")
+    thread.start()
+    try:
+        while not server.started and thread.is_alive():
+            time.sleep(0.02)
+        if server.started:
+            log.info("Ready at %s", url)
+            try:
+                window.show(
+                    url,
+                    busy=lambda: bool(app.state.hwn.jobs.active()),
+                    stopped=lambda: server.should_exit or not thread.is_alive(),
+                )
+            except Exception:  # noqa: BLE001 - keep the app usable
+                log.exception("The app window failed; using the browser.")
+                webbrowser.open(url)
+                idle_watch(app, server, 15 * 60)
+    finally:
+        server.should_exit = True
+        thread.join(30)
+    return True
+
+
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="handwriting_notes", description=f"{APP_NAME} {__version__}")
     p.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: any free port)")
-    p.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    p.add_argument("--browser", action="store_true", help="open in the default browser, not in a window")
+    p.add_argument("--no-browser", action="store_true", help="only run the server: no window and no browser")
     p.add_argument("--data-dir", type=Path, default=None, help="where styles are stored")
     p.add_argument(
         "--idle-exit",
         type=float,
         default=15.0 if getattr(sys, "frozen", False) else 0.0,
         metavar="MINUTES",
-        help="quit after this many minutes with no open page and no running job (0 = never; "
+        help="without a window: quit after this many minutes with no open page and no running job (0 = never; "
         "default 15 for the packaged app, which has no console window)",
     )
     return p.parse_args(argv)
@@ -225,10 +262,17 @@ def main(argv: list[str] | None = None) -> int:
         server = make_server(config)
         holder["server"] = server
         log.info("%s %s starting on %s, data in %s", APP_NAME, __version__, url, data)
-        threading.Thread(target=wait_then_open, args=(url, server, not args.no_browser), daemon=True).start()
-        if args.idle_exit > 0:
-            threading.Thread(target=idle_watch, args=(app, server, args.idle_exit * 60), daemon=True).start()
-        server.run(sockets=[sock])
+        from . import window
+
+        own_window = not args.no_browser and not args.browser and window.available()
+        if own_window:
+            own_window = run_in_window(app, server, sock, url)
+        if not own_window:
+            open_browser = not args.no_browser
+            threading.Thread(target=wait_then_open, args=(url, server, open_browser), daemon=True).start()
+            if args.idle_exit > 0:
+                threading.Thread(target=idle_watch, args=(app, server, args.idle_exit * 60), daemon=True).start()
+            server.run(sockets=[sock])
         if not server.started:
             raise StartupError("The server stopped during start-up. See the log for details.")
         log.info("Stopped cleanly.")

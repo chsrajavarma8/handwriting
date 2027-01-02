@@ -81,6 +81,45 @@ def test_shutdown_cancels_jobs_and_removes_temp(data_dir):
     assert not tmp.exists()
 
 
+def _main_with_window(tmp_path, monkeypatch, show):
+    from handwriting_notes import window
+
+    opened = []
+    monkeypatch.setattr(window, "available", lambda: True)
+    monkeypatch.setattr(window, "show", show)
+    monkeypatch.setattr("webbrowser.open", opened.append)
+    monkeypatch.delenv("HWN_DATA_DIR", raising=False)
+    return main(["--data-dir", str(tmp_path / "d")]), opened
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the app window is for Windows")
+def test_closing_the_window_ends_the_app(tmp_path, monkeypatch):
+    seen = {}
+
+    def show(url, busy, stopped):
+        seen["url"] = url
+        seen["health"] = httpx.get(url + "api/health", trust_env=False).status_code
+        seen["busy"], seen["stopped"] = busy(), stopped()
+
+    code, opened = _main_with_window(tmp_path, monkeypatch, show)
+    assert code == 0 and opened == []  # the browser is never used
+    assert seen["health"] == 200 and not seen["busy"] and not seen["stopped"]
+    with pytest.raises(httpx.HTTPError):
+        httpx.get(seen["url"] + "api/health", timeout=2, trust_env=False)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the app window is for Windows")
+def test_quit_button_ends_the_window(tmp_path, monkeypatch):
+    def show(url, busy, stopped):
+        httpx.post(url + "api/quit", trust_env=False)
+        end = time.time() + 10
+        while not stopped():
+            assert time.time() < end
+            time.sleep(0.05)
+
+    assert _main_with_window(tmp_path, monkeypatch, show) == (0, [])
+
+
 def _start(tmp_path: Path, name: str) -> tuple[subprocess.Popen, int, Path]:
     temp = tmp_path / f"temp-{name}"
     temp.mkdir()

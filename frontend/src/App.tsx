@@ -77,7 +77,7 @@ export default function App() {
     return (
       <div className="closed">
         <Empty title="Handwriting Notes has closed">
-          <p>You can close this browser tab. Start the app again from the Start menu.</p>
+          <p>You can close this window. Open Handwriting Notes again whenever you need it.</p>
         </Empty>
       </div>
     );
@@ -152,6 +152,13 @@ export default function App() {
           </RenderPanel>
         )}
       </div>
+
+      <footer className="site-footer">
+        <span>Handwriting Notes, made by Chekuri Satyanarayana raja Varma</span>
+        <a href="https://www.rajavarma.site" target="_blank" rel="noreferrer">
+          rajavarma.site
+        </a>
+      </footer>
 
       <ConfirmDialog
         open={quitAsk}

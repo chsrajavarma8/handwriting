@@ -258,6 +258,18 @@ input[aria-invalid="true"] {
   }
 }
 
+.site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.25rem;
+  padding: 1.25rem clamp(1rem, 3vw, 2.5rem);
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.site-footer a {
+  color: var(--ink);
+}
+
 /* ---- Home ---- */
 .hero {
   background: var(--ink-dark);

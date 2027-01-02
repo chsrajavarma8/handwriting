@@ -181,6 +181,14 @@ The style can now be trained on ordinary handwritten notes plus their transcript
   `iter_encoded_pages` writes pages in several processes; if they cannot start, the export continues in one.
   On the development laptop an 11-page export went from 16.2 s to about 4-5 s.
 
+## Upgrade: the app's own window (1.2.0)
+
+- `window.py` shows the app in its own window (pywebview with WebView2) instead of the browser. Closing the window or
+  **Quit app** ends the app; closing while a job runs asks first. Without WebView2 it falls back to the browser.
+  Downloads open the Windows Save As box.
+- The exe's details name the publisher and website (`PUBLISHER`, `WEBSITE` in `__init__.py`); the page footer shows both.
+- The exe is not code-signed, so SmartScreen still says "Unknown publisher". That needs a code-signing certificate.
+
 ## Unverified / open
 
 - The packaged app was built and tested on this machine only, not on a clean Windows PC without Python or Node.

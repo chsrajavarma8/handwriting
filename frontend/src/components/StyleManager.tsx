@@ -11,6 +11,7 @@ export function StyleManager({
   selected,
   onSelect,
   reload,
+  onWrite,
 }: {
   styles: Style[];
   loading: boolean;
@@ -18,6 +19,7 @@ export function StyleManager({
   selected: number | null;
   onSelect: (id: number | null) => void;
   reload: () => Promise<void>;
+  onWrite: () => void;
 }) {
   const [name, setName] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
@@ -65,7 +67,7 @@ export function StyleManager({
   return (
     <div className="two-col">
       <aside className="sidebar" aria-label="Handwriting styles">
-        <h2>Your handwriting styles</h2>
+        <h1>Choose handwriting</h1>
         <form className="create" onSubmit={create}>
           <label htmlFor="new-style">New style name</label>
           <div className="row">
@@ -162,7 +164,7 @@ export function StyleManager({
       </aside>
       <main className="content">
         {selected !== null && styles.some((s) => s.id === selected) ? (
-          <StyleDetailView styleId={selected} onChanged={() => void reload()} />
+          <StyleDetailView styleId={selected} onChanged={() => void reload()} onWrite={onWrite} />
         ) : (
           !loading &&
           styles.length > 0 && (

@@ -14,10 +14,15 @@ failure or cancellation never leaves a broken PDF behind.
 from __future__ import annotations
 
 import io
+import logging
+import multiprocessing
 import os
 import tempfile
 import uuid
+from collections import deque
 from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import Future, ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,7 +37,24 @@ from .settings import A4_MM, DPI
 A4_PX = (round(A4_MM[0] / 25.4 * DPI), round(A4_MM[1] / 25.4 * DPI))  # 2480 x 3508
 JPEG_QUALITY = 85  # with 4:2:0 chroma: ~0.85 MB per page, mean error ~1/255 (invisible)
 
-PageSource = np.ndarray | Image.Image | bytes | str | os.PathLike
+log = logging.getLogger(__name__)
+
+# Writing pages side by side: starting a process costs about a second, so short
+# documents are written in this one. Each process needs about 300 MB.
+PARALLEL_MIN_PAGES = 5
+MAX_WORKERS = 6
+
+
+@dataclass
+class EncodedPage:
+    """A finished page, already JPEG-encoded: goes into the PDF as it is."""
+
+    jpeg: bytes
+    width: int
+    height: int
+
+
+PageSource = np.ndarray | Image.Image | EncodedPage | bytes | str | os.PathLike
 
 
 class ExportError(RuntimeError):
@@ -53,10 +75,90 @@ class ExportResult:
 
 def iter_pages(plan, gs, s, indices: Iterable[int] | None = None) -> Iterator[np.ndarray]:
     """Render pages of ``plan`` one at a time (RGB uint8, 300 DPI)."""
+    from .paper import forget_paper
     from .render import render_page
 
-    for i in indices if indices is not None else range(plan.page_count):
-        yield render_page(plan, i, gs, s)
+    try:
+        for i in indices if indices is not None else range(plan.page_count):
+            yield render_page(plan, i, gs, s)
+    finally:
+        forget_paper()  # saving the PDF needs the memory more
+
+
+def _encode(im: Image.Image, target, quality: int = JPEG_QUALITY) -> None:
+    im.save(target, "JPEG", quality=quality, subsampling=2, dpi=(DPI, DPI))
+
+
+def worker_count(pages: int, cpus: int | None = None) -> int:
+    """How many processes to write ``pages`` pages with (1 = no extra processes)."""
+    if pages < PARALLEL_MIN_PAGES:
+        return 1
+    # Half the logical processors, so the computer stays usable.
+    half = (cpus or os.cpu_count() or 1) // 2
+    return max(1, min(MAX_WORKERS, half, (pages + 1) // 2))
+
+
+_job: tuple | None = None  # (plan, glyph set, settings) inside a page-writing process
+
+
+def _worker_init(plan, gs, s) -> None:
+    import cv2
+
+    global _job
+    cv2.setNumThreads(1)  # the processes already share out the processors
+    _job = (plan, gs, s)
+
+
+def _worker_page(index: int) -> EncodedPage:
+    from .render import render_page
+
+    plan, gs, s = _job  # type: ignore[misc]
+    im = Image.fromarray(render_page(plan, index, gs, s))
+    buf = io.BytesIO()
+    _encode(im, buf)
+    return EncodedPage(buf.getvalue(), im.width, im.height)
+
+
+def iter_encoded_pages(plan, gs, s, workers: int | None = None) -> Iterator[PageSource]:
+    """Like :func:`iter_pages`, but long documents are written by several processes at once.
+
+    Pages come out in order and are identical to the ones :func:`iter_pages`
+    makes: every page has its own seed. Only a few finished pages wait in
+    memory. If the processes cannot run, the rest is written in this one.
+    Close the iterator to stop the processes early.
+    """
+    from .paper import forget_paper
+
+    total = plan.page_count
+    n = worker_count(total) if workers is None else workers
+    done = 0
+    if n > 1:
+        pool = None
+        forget_paper()  # the processes keep their own; a sheet left from a preview only takes memory
+        try:
+            pool = ProcessPoolExecutor(
+                n, mp_context=multiprocessing.get_context("spawn"), initializer=_worker_init, initargs=(plan, gs, s)
+            )
+            waiting: deque[Future] = deque()
+            upcoming = iter(range(total))
+            for i in upcoming:
+                waiting.append(pool.submit(_worker_page, i))
+                if len(waiting) >= n * 2:
+                    break
+            while waiting:
+                page = waiting.popleft().result()
+                nxt = next(upcoming, None)
+                if nxt is not None:
+                    waiting.append(pool.submit(_worker_page, nxt))
+                done += 1
+                yield page
+            return
+        except (BrokenProcessPool, OSError) as exc:
+            log.warning("Page-writing processes stopped (%s); continuing with one.", exc)
+        finally:
+            if pool is not None:
+                pool.shutdown(wait=True, cancel_futures=True)
+    yield from iter_pages(plan, gs, s, range(done, total))
 
 
 def _to_image(page: PageSource, number: int) -> Image.Image:
@@ -144,12 +246,17 @@ def export_pdf(
             if cancelled and cancelled():
                 raise ExportError("cancelled", "The export was cancelled.")
             count += 1
-            im = _to_image(page, count)
-            del page  # drop our reference to the decoded page as early as possible
             jpg = Path(scratch.name) / f"page-{count:05d}.jpg"  # unique name: ReportLab caches by path
-            im.save(jpg, "JPEG", quality=quality, subsampling=2, dpi=(DPI, DPI))
-            iw, ih = im.size
-            del im
+            if isinstance(page, EncodedPage):
+                jpg.write_bytes(page.jpeg)
+                iw, ih = page.width, page.height
+                del page
+            else:
+                im = _to_image(page, count)
+                del page  # drop our reference to the decoded page as early as possible
+                _encode(im, jpg, quality)
+                iw, ih = im.size
+                del im
             pw, ph = _page_size_wh(iw, ih)
             c.setPageSize((pw, ph))
             c.setFillColorRGB(1, 1, 1)

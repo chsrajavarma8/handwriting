@@ -36,7 +36,20 @@ class SmoothNoise:
         self.tables = [rng.uniform(-1, 1, n * (2**o) + 4) for o in range(octaves)]
         self.norm = sum(0.5**o for o in range(octaves))
 
+    def _at(self, x: float) -> float:
+        # The same sums as below for one position, without small-array overhead.
+        # (The engine asks for single positions thousands of times per page.)
+        total = 0.0
+        for o, tab in enumerate(self.tables):
+            t = min(max(x / (self.wl / 2**o), 0.0), len(tab) - 2.0001)
+            i = int(t)
+            f = (1 - float(np.cos((t - i) * np.pi))) / 2
+            total += (float(tab[i]) * (1 - f) + float(tab[i + 1]) * f) * 0.5**o
+        return total / self.norm
+
     def __call__(self, x: float | np.ndarray) -> np.ndarray | float:
+        if isinstance(x, (float, int)):  # np.float64 is a float too
+            return self._at(float(x))
         x = np.asarray(x, dtype=np.float64)
         total = np.zeros_like(x)
         for o, tab in enumerate(self.tables):

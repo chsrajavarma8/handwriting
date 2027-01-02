@@ -8,7 +8,8 @@ const sheet = path.join(here, "..", "test-results", "e2e-work", "sheet.png");
 
 test("create a style, upload a sheet, preview a page and export a PDF", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Handwriting Notes" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Handwriting Notes" })).toBeVisible();
+  await page.getByRole("button", { name: "Choose handwriting" }).click();
   await expect(page.getByText("No handwriting styles yet")).toBeVisible(); // clean data folder
 
   // 1. Create a style (keyboard only).
@@ -32,7 +33,7 @@ test("create a style, upload a sheet, preview a page and export a PDF", async ({
   await expect.poll(() => boxes.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(100);
 
   // 3. Write text; missing characters are listed before rendering.
-  await page.getByRole("tab", { name: "2. Write & export" }).click();
+  await page.getByRole("link", { name: "Write & export" }).click();
   await page.getByLabel("Text to write").fill("# Test notes\n\nHello World 2026. The quick brown fox!\n- one\n- two");
   await expect(page.getByText(/no handwriting sample/)).toBeVisible();
   await expect(page.locator(".missing-list")).toContainText("!");
@@ -59,7 +60,7 @@ test("create a style, upload a sheet, preview a page and export a PDF", async ({
 
 test("learn letters from a written page and its transcript", async ({ page }) => {
   const work = path.join(here, "..", "test-results", "e2e-work");
-  await page.goto("/");
+  await page.goto("/#/handwriting");
   await page.getByLabel("New style name").fill("Learned hand");
   await page.getByLabel("New style name").press("Enter");
   await expect(page.getByRole("heading", { name: "Learned hand" })).toBeVisible();
@@ -82,16 +83,17 @@ test("learn letters from a written page and its transcript", async ({ page }) =>
   await expect(page.getByRole("button", { name: /Remove everything learned from pages/ })).toHaveCount(0);
 });
 
-test("works at 1024 px wide without horizontal scrolling", async ({ page }) => {
-  await page.setViewportSize({ width: 1024, height: 768 });
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Handwriting Notes" })).toBeVisible();
-  for (const tab of ["1. Handwriting", "2. Write & export"]) {
-    await page.getByRole("tab", { name: tab }).click();
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    expect(overflow).toBeLessThanOrEqual(0);
-  }
-});
+for (const width of [1024, 390]) {
+  test(`works at ${width} px wide without horizontal scrolling`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 768 });
+    for (const p of ["home", "handwriting", "write"]) {
+      await page.goto(`/#/${p}`);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
+    }
+  });
+}
 
 test("rejects requests from another website", async ({ request }) => {
   const r = await request.post("/api/styles", { data: { name: "x" }, headers: { Origin: "http://evil.example" } });

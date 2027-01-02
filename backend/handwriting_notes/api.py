@@ -18,7 +18,7 @@ import tempfile
 import threading
 import time
 from collections import OrderedDict
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from typing import Any, Literal
 
@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import APP_NAME, __version__
-from .engine.export import ExportError, export_pdf, iter_pages
+from .engine.export import ExportError, export_pdf, iter_encoded_pages
 from .engine.glyphset import GlyphSet
 from .engine.layout import Plan, missing_report, parse_text_chars, plan_document
 from .engine.render import render_page
@@ -956,14 +956,15 @@ def create_app(
                 ctx.progress(done, total, msg)
 
             try:
-                res = export_pdf(
-                    iter_pages(p, gs, s),
-                    out,
-                    total=total,
-                    progress=prog,
-                    cancelled=ctx.cancelled,
-                    title=Path(name).stem,
-                )
+                with closing(iter_encoded_pages(p, gs, s)) as pages:  # closing stops its processes
+                    res = export_pdf(
+                        pages,
+                        out,
+                        total=total,
+                        progress=prog,
+                        cancelled=ctx.cancelled,
+                        title=Path(name).stem,
+                    )
             except ExportError as exc:
                 if exc.code == "cancelled":
                     raise JobCancelled() from None

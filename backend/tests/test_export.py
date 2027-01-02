@@ -8,7 +8,14 @@ from memory import peak_rss_mb
 from PIL import Image
 from pypdf import PdfReader
 
-from handwriting_notes.engine.export import A4_PX, ExportError, export_pdf, iter_pages
+from handwriting_notes.engine.export import (
+    A4_PX,
+    ExportError,
+    export_pdf,
+    iter_encoded_pages,
+    iter_pages,
+    worker_count,
+)
 from handwriting_notes.engine.layout import plan_document
 from handwriting_notes.engine.settings import RenderSettings
 
@@ -180,6 +187,72 @@ def long_text(pages: int) -> str:
     for i in range(pages * 3):
         parts.append(f"## Section {i + 1}\n\n" + para * 4 + "\n- first point to remember\n- second point\n")
     return "\n".join(parts)
+
+
+def test_pages_written_side_by_side_are_identical_and_in_order(tmp_path):
+    from test_engine import GS
+
+    s = RenderSettings(seed=5, paper="margin", page_numbers=True)
+    plan = plan_document(long_text(2), GS, s)
+    assert plan.page_count >= 3
+    one, many = tmp_path / "one.pdf", tmp_path / "many.pdf"
+    export_pdf(iter_pages(plan, GS, s), one)
+    export_pdf(iter_encoded_pages(plan, GS, s, workers=2), many)
+    a, b = PdfReader(one).pages, PdfReader(many).pages
+    assert len(a) == len(b) == plan.page_count
+    assert [p.images[0].data for p in a] == [p.images[0].data for p in b]
+
+
+def test_closing_early_stops_the_page_processes():
+    import multiprocessing
+
+    from test_engine import GS
+
+    s = RenderSettings()
+    plan = plan_document(long_text(3), GS, s)
+    pages = iter_encoded_pages(plan, GS, s, workers=2)
+    next(pages)
+    pages.close()
+    assert multiprocessing.active_children() == []
+
+
+def test_export_continues_when_the_page_processes_die(monkeypatch):
+    from concurrent.futures.process import BrokenProcessPool
+
+    from test_engine import GS
+
+    from handwriting_notes.engine import export
+
+    class Broken:
+        def __init__(self, *a, **k):
+            raise BrokenProcessPool("no processes here")
+
+    monkeypatch.setattr(export, "ProcessPoolExecutor", Broken)
+    s = RenderSettings()
+    plan = plan_document("Hello there", GS, s)
+    assert len(list(iter_encoded_pages(plan, GS, s, workers=2))) == plan.page_count
+
+
+def test_kept_sheet_is_freed_before_the_pdf_is_saved():
+    from test_engine import GS
+
+    from handwriting_notes.engine import paper
+
+    s = RenderSettings()
+    plan = plan_document("Hello there", GS, s)
+    pages = iter_pages(plan, GS, s)
+    next(pages)
+    assert paper._last is not None  # kept between pages
+    assert list(pages) == []
+    assert paper._last is None
+
+
+def test_worker_count():
+    assert worker_count(1, cpus=16) == worker_count(4, cpus=16) == 1  # not worth starting processes
+    assert worker_count(6, cpus=16) == 3
+    assert worker_count(300, cpus=16) == 6
+    assert worker_count(300, cpus=4) == 2
+    assert worker_count(300, cpus=1) == 1
 
 
 @pytest.mark.slow

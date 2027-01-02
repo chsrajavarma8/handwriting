@@ -6,7 +6,15 @@ import { LearnPages } from "./LearnPages";
 import { SheetUpload } from "./SheetUpload";
 
 /** One style: coverage, sheets (with detected boxes), samples and labelling. */
-export function StyleDetailView({ styleId, onChanged }: { styleId: number; onChanged: () => void }) {
+export function StyleDetailView({
+  styleId,
+  onChanged,
+  onWrite,
+}: {
+  styleId: number;
+  onChanged: () => void;
+  onWrite?: () => void;
+}) {
   const [detail, setDetail] = useState<StyleDetail | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
   const [samples, setSamples] = useState<Sample[]>([]);
@@ -52,7 +60,14 @@ export function StyleDetailView({ styleId, onChanged }: { styleId: number; onCha
 
   return (
     <div className="style-detail">
-      <h2>{detail.name}</h2>
+      <div className="detail-head">
+        <h2>{detail.name}</h2>
+        {onWrite && samples.length > 0 && (
+          <button type="button" className="marker" onClick={onWrite}>
+            Write with this handwriting
+          </button>
+        )}
+      </div>
 
       <section className="panel" aria-labelledby="add-h">
         <h3 id="add-h">Add handwriting</h3>

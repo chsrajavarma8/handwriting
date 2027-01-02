@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, followJob, type Job } from "../api";
 import { ErrorBox, ProgressBar, errorText } from "./common";
+import { Tick } from "./motion";
 
 const ACCEPT = "image/png,image/jpeg,image/webp,image/bmp,image/tiff";
 
@@ -11,8 +12,9 @@ export function SheetUpload({ styleId, onDone }: { styleId: number; onDone: (job
   const [preview, setPreview] = useState<string | null>(null);
   const [drag, setDrag] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
+  const [sending, setSending] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const busy = job !== null && (job.state === "queued" || job.state === "running");
+  const busy = sending || (job !== null && (job.state === "queued" || job.state === "running"));
 
   useEffect(() => {
     if (!file) return;
@@ -35,8 +37,11 @@ export function SheetUpload({ styleId, onDone }: { styleId: number; onDone: (job
   async function upload() {
     if (!file) return;
     setError(null);
+    setJob(null);
+    setSending(true);
     try {
       const started = await api.uploadSheet(styleId, file);
+      setSending(false);
       const final = await followJob(started, setJob);
       if (final.state === "failed") setError(new Error(final.error?.message ?? "Processing failed."));
       if (final.state === "done") {
@@ -46,6 +51,8 @@ export function SheetUpload({ styleId, onDone }: { styleId: number; onDone: (job
       }
     } catch (e) {
       setError(e);
+    } finally {
+      setSending(false);
     }
   }
 
@@ -53,6 +60,7 @@ export function SheetUpload({ styleId, onDone }: { styleId: number; onDone: (job
     <div className="upload">
       <div
         className={`dropzone${drag ? " drag" : ""}`}
+        aria-busy={busy}
         onDragOver={(e) => {
           e.preventDefault();
           setDrag(true);
@@ -61,10 +69,17 @@ export function SheetUpload({ styleId, onDone }: { styleId: number; onDone: (job
         onDrop={(e) => {
           e.preventDefault();
           setDrag(false);
-          choose(e.dataTransfer.files?.[0]);
+          if (!busy) choose(e.dataTransfer.files?.[0]);
         }}
       >
-        <p>Drag a photo or scan of your handwriting sheet here, or</p>
+        <svg className="drop-art" viewBox="0 0 96 76" aria-hidden="true">
+          <g className="drop-sheet">
+            <rect x="28" y="4" width="40" height="50" rx="1.5" />
+            <path d="M34 16h28M34 25h28M34 34h28M34 43h16" />
+          </g>
+          <path className="drop-tray" d="M12 46v22h72V46H66l-5 9H35l-5-9z" />
+        </svg>
+        <p className="drop-title">{drag ? "Drop it to add this picture" : "Drag a photo or scan of your handwriting sheet here"}</p>
         <button type="button" onClick={() => input.current?.click()} disabled={busy}>
           Choose a picture…
         </button>
@@ -86,7 +101,9 @@ export function SheetUpload({ styleId, onDone }: { styleId: number; onDone: (job
       </div>
       {file && preview && (
         <figure className="sheet-preview">
-          <img src={preview} alt={`Preview of ${file.name}`} />
+          <div className={`scan${busy ? " scanning" : ""}`}>
+            <img src={preview} alt={`Preview of ${file.name}`} />
+          </div>
           <figcaption>
             {file.name} ({Math.round(file.size / 1024)} KB)
           </figcaption>
@@ -97,10 +114,17 @@ export function SheetUpload({ styleId, onDone }: { styleId: number; onDone: (job
           {busy ? "Processing…" : "Add this sheet"}
         </button>
       )}
-      {job && busy && <ProgressBar done={job.progress.done} total={job.progress.total} label={job.progress.message || "Working"} />}
+      {busy && (
+        <ProgressBar
+          done={job?.progress.done ?? 0}
+          total={job?.progress.done ? job.progress.total : null}
+          label={job ? job.progress.message || "Finding the letters" : "Adding the picture"}
+        />
+      )}
       {job?.state === "done" && job.result && (
-        <p className="report" role="status">
-          {job.result.summary}
+        <p className="report pop" role="status">
+          <Tick />
+          <span>{job.result.summary}</span>
           {job.result.errors?.length > 0 && (
             <span className="report-errors"> {job.result.errors.map((e: { error: string }) => e.error).join(" ")}</span>
           )}

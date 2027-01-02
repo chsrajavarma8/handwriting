@@ -16,7 +16,9 @@ Everything runs on your computer. Nothing is uploaded anywhere.
 
 ### Make a handwriting style
 
-1. On **1. Handwriting**, type a name (for example *My handwriting*) and press **Create**.
+The app opens on **Home**. Click **Choose handwriting** to go to your styles.
+
+1. On **Handwriting**, type a name (for example *My handwriting*) and press **Create**.
 2. Write a sample sheet (see below), photograph or scan it, and drop the picture on **Add handwriting**.
 3. Check the **Character coverage** grid. Green means 2 or more samples, amber means 1, red means missing.
    Use **Show detected boxes** to see how the sheet was split into characters.
@@ -62,13 +64,16 @@ takes it all out again; your sheets stay.
 
 ### Write and export
 
-1. Open **2. Write & export**, choose your style, then type, paste or **Open .txt file**.
+1. Open **Write & export**, choose your style, then type, paste or **Open .txt file**.
    `# Heading`, `## Sub-heading`, `- bullet` and `1. numbered` lines are understood.
 2. Characters your style has no sample for are listed under the text before you render.
 3. Choose a **Preset** (Neat, Natural or Fast) and the paper, ink and size. Invalid values are explained next to
-   the field.
-4. Click **Preview first page**, then use **Next →** to see more pages.
-5. Click **Make PDF**. You can watch the progress or **Cancel**. When it's done, click **Download**.
+   the field. **Settings in use** shows what the next page will be written with: changed settings are highlighted,
+   **All details** lists every value, and **Reset to standard** undoes your changes.
+4. Click **Preview first page**, then use **Next** to see more pages.
+5. Click **Make PDF**. You can watch the pages being written, with the time left, or **Cancel**. When it's done, you see
+   the page count, file size and time taken; click **Download**.
+   Documents of 5 pages or more are written by several processes at once (up to half your processor's threads, 6 at most).
 
 ### Where your data is stored
 

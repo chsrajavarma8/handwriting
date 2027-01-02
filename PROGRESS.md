@@ -169,6 +169,18 @@ The style can now be trained on ordinary handwritten notes plus their transcript
   `training/` folder) the style learned 385 samples on top of its sheet, checked by eye on contact sheets and a
   rendered page. Two pages give nothing: one is mostly show-through, the other mostly a chart.
 
+## Upgrade: new interface and faster PDFs
+
+- UI: a Home page (`#/home`) whose **Choose handwriting** button opens the handwriting page (`#/handwriting`); pages
+  live in the address, so Back works. The sheet on Home is a real preview in the selected style, not a font.
+  Animations: sheet upload (drop tray, highlighter scan), loading, PDF progress (`motion.tsx`: a pen draws the bar,
+  pages pile up) and download. All of them stop for people who ask for reduced motion. Works down to 390 px wide.
+- Settings are grouped, with sliders and paper/ink swatches. **Settings in use** lists every value and marks changes.
+- Speed: the sheet of paper is drawn once per document, ink is blended only where there is ink, and smooth noise
+  has a fast path for single positions. Rendered pages are byte-identical to before. From 5 pages up,
+  `iter_encoded_pages` writes pages in several processes; if they cannot start, the export continues in one.
+  On the development laptop an 11-page export went from 16.2 s to about 4-5 s.
+
 ## Unverified / open
 
 - The packaged app was built and tested on this machine only, not on a clean Windows PC without Python or Node.

@@ -1,141 +1,24 @@
-import { useEffect, useRef, useState } from "react";
-import { api, followJob, type Job, type SettingField, type Settings, type SettingsInfo } from "../api";
-import { ErrorBox, Loading, ProgressBar, errorText } from "./common";
+import { useEffect, useState, type ReactNode } from "react";
+import { api, type Settings, type SettingsInfo } from "../api";
+import { ErrorBox, Loading, errorText } from "./common";
+import { ExportPanel } from "./ExportPanel";
+import { SettingsForm, SettingsInUse } from "./SettingsForm";
 
-const BASIC = ["paper", "ink", "size_mm", "line_spacing_mm", "align", "page_numbers", "missing"];
-
-export function SettingsForm({
-  info,
-  settings,
-  onChange,
-  errors,
-  notes,
-}: {
-  info: SettingsInfo;
-  settings: Settings;
-  onChange: (s: Settings) => void;
-  errors: Record<string, string>;
-  notes: Record<string, string>;
-}) {
-  const [more, setMore] = useState(false);
-  const fields = info.fields.filter((f) => f.name !== "preset" && (more || BASIC.includes(f.name)));
-  return (
-    <div className="settings">
-      <label className="field">
-        <span>Preset</span>
-        <select
-          value={String(settings.preset ?? "natural")}
-          onChange={(e) => onChange({ ...settings, ...info.presets[e.target.value], preset: e.target.value })}
-        >
-          {Object.keys(info.presets).map((p) => (
-            <option key={p} value={p}>
-              {p[0].toUpperCase() + p.slice(1)}
-            </option>
-          ))}
-        </select>
-      </label>
-      {fields.map((f) => (
-        <Field key={f.name} field={f} value={settings[f.name]} error={errors[f.name]} note={notes[f.name]} onChange={(v) => onChange({ ...settings, [f.name]: v })} />
-      ))}
-      <button type="button" className="link" aria-expanded={more} onClick={() => setMore(!more)}>
-        {more ? "Fewer settings" : "More settings"}
-      </button>
-    </div>
-  );
-}
-
-function Field({
-  field,
-  value,
-  error,
-  note,
-  onChange,
-}: {
-  field: SettingField;
-  value: unknown;
-  error?: string;
-  note?: string;
-  onChange: (v: unknown) => void;
-}) {
-  const id = `set-${field.name}`;
-  const described = error ? `${id}-err` : note ? `${id}-note` : undefined;
-  let control;
-  if (field.type === "boolean") {
-    control = <input id={id} type="checkbox" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} />;
-  } else if (field.type === "choice") {
-    control = (
-      <select id={id} value={String(value)} onChange={(e) => onChange(e.target.value)} aria-describedby={described}>
-        {field.choices!.map((c) => (
-          <option key={c} value={c}>
-            {c.replace("_", " ")}
-          </option>
-        ))}
-      </select>
-    );
-  } else if (field.type === "color") {
-    const isHex = typeof value === "string" && value.startsWith("#");
-    control = (
-      <span className="row">
-        <select
-          id={id}
-          value={isHex ? "custom" : String(value)}
-          onChange={(e) => onChange(e.target.value === "custom" ? "#1a2b80" : e.target.value)}
-        >
-          {field.choices!.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-          <option value="custom">custom…</option>
-        </select>
-        {isHex && <input type="color" aria-label="Custom ink colour" value={String(value)} onChange={(e) => onChange(e.target.value)} />}
-      </span>
-    );
-  } else {
-    control = (
-      <input
-        id={id}
-        type="number"
-        inputMode="decimal"
-        min={field.min}
-        max={field.max}
-        step={field.step}
-        value={value === undefined || value === null ? "" : String(value)}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={described}
-        onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))}
-      />
-    );
-  }
-  return (
-    <div className={`field${error ? " invalid" : ""}`}>
-      <label htmlFor={id}>{field.label}</label>
-      {control}
-      {error && (
-        <span id={`${id}-err`} className="field-error">
-          {error}
-        </span>
-      )}
-      {!error && note && (
-        <span id={`${id}-note`} className="field-note">
-          {note}
-        </span>
-      )}
-    </div>
-  );
-}
-
-/** Settings, page preview and PDF export. */
+/** Settings (under ``children``, the editor), page preview and PDF export. */
 export function RenderPanel({
   styleId,
+  styleName,
   text,
   settings,
   onSettings,
+  children,
 }: {
   styleId: number | null;
+  styleName?: string;
   text: string;
   settings: Settings;
   onSettings: (s: Settings) => void;
+  children?: ReactNode;
 }) {
   const [info, setInfo] = useState<SettingsInfo | null>(null);
   const [infoError, setInfoError] = useState<unknown>(null);
@@ -147,10 +30,6 @@ export function RenderPanel({
   const [img, setImg] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [previewError, setPreviewError] = useState<unknown>(null);
-  const [filename, setFilename] = useState("handwritten-notes.pdf");
-  const [job, setJob] = useState<Job | null>(null);
-  const [exportError, setExportError] = useState<unknown>(null);
-  const abort = useRef<AbortController | null>(null);
 
   const loadInfo = async () => {
     setInfoError(null);
@@ -164,7 +43,6 @@ export function RenderPanel({
   };
   useEffect(() => {
     void loadInfo();
-    return () => abort.current?.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -198,7 +76,6 @@ export function RenderPanel({
 
   const valid = checked !== null && Object.keys(errors).length === 0;
   const ready = styleId !== null && text.trim().length > 0 && valid;
-  const exporting = job !== null && (job.state === "queued" || job.state === "running");
 
   async function preview(p = page) {
     if (!ready || styleId === null || !checked) return;
@@ -216,96 +93,77 @@ export function RenderPanel({
     }
   }
 
-  async function exportPdf() {
-    if (!ready || styleId === null || !checked) return;
-    setExportError(null);
-    abort.current = new AbortController();
-    try {
-      const started = await api.render({ style_id: styleId, text, settings: checked, filename });
-      const final = await followJob(started, setJob, { signal: abort.current.signal });
-      if (final.state === "failed") setExportError(new Error(final.error?.message ?? "The export failed."));
-    } catch (e) {
-      setExportError(e);
-    }
-  }
-
-  if (infoError) return <ErrorBox error={infoError} onRetry={loadInfo} />;
-  if (!info) return <Loading label="Loading settings…" />;
-
   return (
-    <div className="render">
-      <section className="panel" aria-labelledby="settings-h">
-        <h3 id="settings-h">Page settings</h3>
-        <SettingsForm info={info} settings={settings} onChange={onSettings} errors={errors} notes={notes} />
-        {errors._ && <ErrorBox error={errors._} />}
-      </section>
-
-      <section className="panel" aria-labelledby="preview-h">
-        <div className="panel-head">
-          <h3 id="preview-h">Preview</h3>
-          <button type="button" className="primary" onClick={() => void preview(0)} disabled={!ready || previewing}>
-            {previewing ? "Writing…" : img ? "Update preview" : "Preview first page"}
-          </button>
-        </div>
-        {!ready && (
-          <p className="hint">
-            {styleId === null
-              ? "Choose a handwriting style first."
-              : !text.trim()
-                ? "Type some text to preview."
-                : "Fix the settings marked in red."}
-          </p>
-        )}
-        {pages !== null && (
-          <nav className="pager" aria-label="Preview pages">
-            <button type="button" onClick={() => void preview(page - 1)} disabled={page === 0 || previewing}>
-              ← Previous
-            </button>
-            <span>
-              Page {page + 1} of {pages}
-            </span>
-            <button type="button" onClick={() => void preview(page + 1)} disabled={page + 1 >= pages || previewing}>
-              Next →
-            </button>
-          </nav>
-        )}
-        {previewError !== null && <ErrorBox error={previewError} onRetry={() => void preview()} />}
-        {previewing && !img && <Loading label="Writing the page…" />}
-        {img ? (
-          <img className={`page-preview${previewing ? " stale" : ""}`} src={img} alt={`Preview of page ${page + 1}`} />
+    <div className="write">
+      <div className="write-left">
+        {children}
+        {infoError ? (
+          <ErrorBox error={infoError} onRetry={loadInfo} />
+        ) : !info ? (
+          <Loading label="Loading settings…" />
         ) : (
-          !previewing && ready && <p className="hint">Press "Preview first page" to see your handwriting.</p>
+          <section className="panel" aria-labelledby="settings-h">
+            <h3 id="settings-h">Page settings</h3>
+            <SettingsInUse info={info} settings={settings} onReset={() => onSettings(info.defaults)} />
+            <SettingsForm info={info} settings={settings} onChange={onSettings} errors={errors} notes={notes} />
+            {errors._ && <ErrorBox error={errors._} />}
+          </section>
         )}
-      </section>
+      </div>
 
-      <section className="panel" aria-labelledby="export-h">
-        <h3 id="export-h">Download PDF</h3>
-        <div className="row">
-          <label htmlFor="pdf-name">File name</label>
-          <input id="pdf-name" value={filename} onChange={(e) => setFilename(e.target.value)} />
-          <button type="button" className="primary" onClick={() => void exportPdf()} disabled={!ready || exporting}>
-            Make PDF
-          </button>
+      {info && (
+        <div className="write-right">
+          <ExportPanel styleId={styleId} styleName={styleName} text={text} settings={checked} ready={ready} />
+          <section className="panel" aria-labelledby="preview-h">
+            <div className="panel-head">
+              <h3 id="preview-h">Preview</h3>
+              {pages !== null && (
+                <nav className="pager" aria-label="Preview pages">
+                  <button type="button" onClick={() => void preview(page - 1)} disabled={page === 0 || previewing}>
+                    Previous
+                  </button>
+                  <span>
+                    Page {page + 1} of {pages}
+                  </span>
+                  <button type="button" onClick={() => void preview(page + 1)} disabled={page + 1 >= pages || previewing}>
+                    Next
+                  </button>
+                </nav>
+              )}
+              <button type="button" className="primary" onClick={() => void preview(0)} disabled={!ready || previewing}>
+                {previewing ? "Writing…" : img ? "Update preview" : "Preview first page"}
+              </button>
+            </div>
+            {previewError !== null && <ErrorBox error={previewError} onRetry={() => void preview()} />}
+            <div className={`page-frame${previewing ? " busy" : ""}`}>
+              {img ? (
+                <img key={img} className="page-preview" src={img} alt={`Preview of page ${page + 1}`} />
+              ) : (
+                <div className="page-blank">
+                  {!previewing && (
+                    <p>
+                      {ready
+                        ? "Preview the first page to see your handwriting here."
+                        : styleId === null
+                          ? "Choose a handwriting style first."
+                          : !text.trim()
+                            ? "Type some text to preview."
+                            : Object.keys(errors).length > 0
+                              ? "Fix the settings marked in red."
+                              : "Checking settings…"}
+                    </p>
+                  )}
+                </div>
+              )}
+              {previewing && (
+                <div className="page-busy">
+                  <Loading label="Writing the page…" />
+                </div>
+              )}
+            </div>
+          </section>
         </div>
-        {job && exporting && (
-          <>
-            <ProgressBar done={job.progress.done} total={job.progress.total} label={job.progress.message || "Starting"} />
-            <button type="button" onClick={() => void api.cancelJob(job.id).then(setJob).catch(setExportError)}>
-              Cancel
-            </button>
-          </>
-        )}
-        {job?.state === "done" && job.download && (
-          <p role="status">
-            Your PDF is ready ({job.result.pages} page{job.result.pages === 1 ? "" : "s"}).{" "}
-            <a className="button primary" href={job.download} download={job.result.filename}>
-              Download {job.result.filename}
-            </a>
-          </p>
-        )}
-        {job?.state === "cancelled" && <p role="status">The export was cancelled.</p>}
-        {exportError !== null && <ErrorBox error={exportError} />}
-      </section>
+      )}
     </div>
   );
 }

@@ -6,6 +6,8 @@ does not look like flat digital white.
 
 from __future__ import annotations
 
+import threading
+
 import cv2
 import numpy as np
 
@@ -48,6 +50,35 @@ def _vline(img: np.ndarray, x: float, color: np.ndarray, thick: float, strength:
         cover = max(0.0, min(c + 1, x1) - max(c, x0)) * strength
         if cover > 0:
             img[:, c] = img[:, c] * (1 - cover) + color * cover
+
+
+_last: tuple[tuple, np.ndarray, np.ndarray] | None = None
+_last_lock = threading.Lock()
+
+
+def paper_for(g: Geometry, s: RenderSettings) -> tuple[np.ndarray, np.ndarray]:
+    """The sheet as float32 (to ink on) and as uint8 (finished bare paper), both read-only.
+
+    Every page of a document uses the same sheet, so the last one is kept
+    (about 130 MB) instead of being drawn again for each page.
+    """
+    global _last
+    key = (s.paper, g.width, g.height, g.left, g.line_px, g.first_baseline)
+    with _last_lock:
+        if _last is None or _last[0] != key:
+            _last = None  # free the old sheet before drawing the new one
+            sheet = make_paper(g, s)
+            blank = np.clip(sheet, 0, 255).astype(np.uint8)
+            sheet.flags.writeable = blank.flags.writeable = False
+            _last = (key, sheet, blank)
+        return _last[1], _last[2]
+
+
+def forget_paper() -> None:
+    """Free the kept sheet (it is drawn again when next needed)."""
+    global _last
+    with _last_lock:
+        _last = None
 
 
 def make_paper(g: Geometry, s: RenderSettings) -> np.ndarray:

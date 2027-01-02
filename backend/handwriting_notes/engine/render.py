@@ -27,7 +27,7 @@ import numpy as np
 from .glyphset import GlyphSet, Scaled
 from .layout import GAP_CHAR_WIDTH, START_JITTER, Line, Measurer, Plan
 from .noise import SmoothNoise, derive_seed, rng_for
-from .paper import make_paper
+from .paper import paper_for
 from .settings import RenderSettings
 
 INK_LEVEL = 0.06  # coverage treated as ink for letter outlines
@@ -65,9 +65,11 @@ def _warp(a: np.ndarray, rng: np.random.Generator, amp: float) -> np.ndarray:
     if amp < 0.15:
         return a
     h, w = a.shape
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    dx = np.zeros_like(xx)
-    dy = np.zeros_like(yy)
+    # Columns shift by an amount that depends only on the row, and the other way round.
+    yy = np.arange(h, dtype=np.float32)[:, None]
+    xx = np.arange(w, dtype=np.float32)[None, :]
+    dx = np.zeros_like(yy)
+    dy = np.zeros_like(xx)
     for _ in range(2):
         fx, fy = rng.uniform(0.5, 1.6) * 2 * np.pi / max(w, 1), rng.uniform(0.5, 1.6) * 2 * np.pi / max(h, 1)
         p1, p2 = rng.uniform(0, 2 * np.pi, 2)
@@ -403,10 +405,19 @@ def render_coverage(plan: Plan, index: int, gs: GlyphSet, s: RenderSettings) -> 
 
 def compose(cov: np.ndarray, plan: Plan, s: RenderSettings) -> np.ndarray:
     """Multiply the ink onto the paper: ruled lines show through the writing."""
-    paper = make_paper(plan.geom, s)
+    paper, blank = paper_for(plan.geom, s)
     ink = np.array(s.ink_rgb(), np.float32) / 255.0
-    paper *= 1 - cov[..., None] * (1 - ink)
-    return np.clip(paper, 0, 255).astype(np.uint8)
+    out = blank.copy()
+    # Most of a page is bare paper: only touch rows and pixels that carry ink.
+    rows = np.nonzero(cov.any(axis=1))[0]
+    if rows.size:
+        r0, r1 = int(rows[0]), int(rows[-1]) + 1
+        at = np.flatnonzero(cov[r0:r1])
+        c = cov[r0:r1].reshape(-1)[at]
+        px = paper[r0:r1].reshape(-1, 3)[at]
+        px *= 1 - c[:, None] * (1 - ink)
+        out[r0:r1].reshape(-1, 3)[at] = np.clip(px, 0, 255).astype(np.uint8)
+    return out
 
 
 def render_page(plan: Plan, index: int, gs: GlyphSet, s: RenderSettings) -> np.ndarray:

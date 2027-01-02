@@ -110,7 +110,15 @@ class GlyphSet:
     metrics: dict
     key: str = ""  # identifies the set version (for caches)
     _cache: dict = field(default_factory=dict, repr=False)
+    _advance: dict = field(default_factory=dict, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def __getstate__(self) -> dict:
+        # Sent to page-writing processes: locks cannot travel, and the cache is rebuilt there.
+        return {"chars": self.chars, "metrics": self.metrics, "key": self.key}
+
+    def __setstate__(self, state: dict) -> None:
+        self.__init__(**state)
 
     @property
     def x_height(self) -> float:
@@ -127,7 +135,10 @@ class GlyphSet:
         s = self.chars.get(ch)
         if not s:
             return 0.6 * self.x_height
-        return float(np.mean([x.alpha.shape[1] for x in s]))
+        key = (ch, len(s))
+        if key not in self._advance:  # asked for every letter of the text when laying out
+            self._advance[key] = float(np.mean([x.alpha.shape[1] for x in s]))
+        return self._advance[key]
 
     def scaled(self, ch: str, i: int, scale: float) -> Scaled:
         """Sample ``i`` of ``ch`` resized once to ``scale`` (cached)."""

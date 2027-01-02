@@ -1,13 +1,17 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { apiError, coverage, fakeApi, settingsInfo } from "../test/fakeApi";
 import { CoverageGrid } from "./CoverageGrid";
 import { Editor } from "./Editor";
 import { RenderPanel } from "./RenderPanel";
 import { SheetUpload } from "./SheetUpload";
+
+beforeEach(() => {
+  window.location.hash = "#/handwriting";
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -25,6 +29,18 @@ function styleRoutes(extra: Record<string, any> = {}) {
     ...extra,
   };
 }
+
+describe("home", () => {
+  it("opens first, and Choose handwriting leads to the handwriting page", async () => {
+    window.location.hash = "";
+    fakeApi(styleRoutes());
+    render(<App />);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("written in your hand");
+    await userEvent.click(screen.getByRole("button", { name: "Choose handwriting" }));
+    expect(await screen.findByRole("heading", { name: "Mine" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Handwriting" })).toHaveAttribute("aria-current", "page");
+  });
+});
 
 describe("style manager", () => {
   it("shows an empty state when there are no styles", async () => {
@@ -242,7 +258,7 @@ describe("render panel", () => {
   it("applies a preset", async () => {
     const calls = fakeApi(routes());
     render(<Harness />);
-    await userEvent.selectOptions(await screen.findByLabelText("Preset"), "fast");
+    await userEvent.click(await screen.findByRole("radio", { name: "Fast" }));
     await waitFor(() =>
       expect(calls.some((c) => c.path === "/api/settings/validate" && c.body.settings.randomness === 1.6)).toBe(true),
     );
@@ -255,7 +271,7 @@ describe("render panel", () => {
       kind: "render",
       state: s,
       progress: { done: 1, total: 3, message: "Writing page 2 of 3" },
-      result: s === "done" ? { pages: 3, filename: "notes.pdf" } : null,
+      result: s === "done" ? { pages: 3, bytes: 2_621_440, filename: "notes.pdf" } : null,
       error: null,
       download: s === "done" ? "/api/jobs/r1/result" : null,
     });
@@ -276,12 +292,13 @@ describe("render panel", () => {
     await userEvent.click(btn);
     expect(await screen.findByText("Page 1 of 3")).toBeInTheDocument();
     expect(screen.getByAltText("Preview of page 1")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Next →" }));
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(await screen.findByText("Page 2 of 3")).toBeInTheDocument();
     expect(calls.filter((c) => c.path === "/api/preview").map((c) => c.body.page)).toEqual([0, 1]);
 
     await userEvent.click(screen.getByRole("button", { name: "Make PDF" }));
     expect(await screen.findByText(/Writing page 2 of 3/)).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Making the PDF" })).toHaveAttribute("aria-valuenow", "33");
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(await screen.findByText("The export was cancelled.")).toBeInTheDocument();
 
@@ -289,6 +306,21 @@ describe("render panel", () => {
     await userEvent.click(screen.getByRole("button", { name: "Make PDF" }));
     const link = await screen.findByRole("link", { name: "Download notes.pdf" });
     expect(link).toHaveAttribute("href", "/api/jobs/r1/result");
+    expect(screen.getByText("2.5 MB")).toBeInTheDocument();
+    await userEvent.click(link);
+    expect(screen.getByText(/Download started/)).toBeInTheDocument();
+  });
+
+  it("shows the settings in use, marks changes and resets them", async () => {
+    fakeApi(routes());
+    render(<Harness />);
+    expect(await screen.findByText("All standard")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "Plain" }));
+    expect(screen.getByText("1 changed")).toBeInTheDocument();
+    expect(screen.getByText("Paper", { selector: "dt" }).nextSibling).toHaveTextContent("Plain");
+    await userEvent.click(screen.getByRole("button", { name: "Reset to standard" }));
+    expect(screen.getByText("All standard")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Ruled" })).toBeChecked();
   });
 
   it("says what is needed before a preview is possible", async () => {

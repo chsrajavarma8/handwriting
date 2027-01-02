@@ -1,10 +1,11 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { ApiError } from "../api";
+import { InkProgress, LiveText, Scribble } from "./motion";
 
 export function Loading({ label = "Loading…" }: { label?: string }) {
   return (
     <div className="state state-loading" role="status" aria-live="polite">
-      <span className="spinner" aria-hidden="true" />
+      <Scribble />
       {label}
     </div>
   );
@@ -42,11 +43,14 @@ export function ProgressBar({ done, total, label }: { done: number; total: numbe
   const pct = total ? Math.round((100 * done) / total) : undefined;
   return (
     <div className="progress">
-      <progress value={pct} max={100} aria-label={label} />
-      <span className="progress-label" aria-live="polite">
-        {label}
-        {pct !== undefined ? ` (${pct}%)` : ""}
-      </span>
+      <p className="progress-label">
+        <span className="sr-only" aria-live="polite">
+          {label}
+        </span>
+        <LiveText text={label} />
+        {pct !== undefined && <span className="progress-pct">{pct}%</span>}
+      </p>
+      <InkProgress pct={pct} label={label} />
     </div>
   );
 }
